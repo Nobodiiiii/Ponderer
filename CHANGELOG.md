@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.12.1
+
+### 中文
+
+- 升级时请一并安装对应加载器的 **Ponderer Lib `0.1.2` 或更高版本**。
+- 保存本地 JSON 或 Java + Lib 场景时，编辑器会自动合并不冲突的外部修改。发生冲突时会指出位置并保留草稿。
+- 修复步骤保存失败后编辑页意外关闭，以及结构下载完成后误提交已改动表单的问题。
+
+### English
+
+- Update **Ponderer Lib to `0.1.2` or newer** for your loader.
+- Saving a local JSON or Java + Lib scene now merges nonconflicting external edits. If changes conflict, the editor shows where and keeps your draft.
+- Fixed the step editor closing after a failed save and structure downloads submitting a form that had since changed.
+
+---
+
 ## 1.12.0
 
 ### 中文
