@@ -2,39 +2,27 @@ package com.nododiiiii.ponderer.application.ui;
 
 import com.nododiiiii.ponderer.support.ui.UIText;
 import com.nododiiiii.ponderer.editor.capture.PickState;
-import com.nododiiiii.ponderer.feedback.ClientFeedback;
 import com.nododiiiii.ponderer.scene.DslScene;
-import com.nododiiiii.ponderer.application.command.PondererClientCommands;
 import com.nododiiiii.ponderer.application.ui.widgets.PondererGuiIcons;
-import com.nododiiiii.ponderer.util.SafePaths;
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
 import java.util.List;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-
 /** Editor for "show_structure" step - optional height and optional structure reference. */
-public class ShowStructureScreen extends AbstractStepEditorScreen {
+public class ShowStructureScreen extends AbstractStructureStepEditorScreen {
 
     private final StepTextFieldHandle scaleField = new StepTextFieldHandle("scale");
     private final StepTextFieldHandle rotationField = new StepTextFieldHandle("rotation");
     private final StepXyzFieldHandle posField = new StepXyzFieldHandle("pos");
     private final StepXyzFieldHandle pos2Field = new StepXyzFieldHandle("pos2");
-    private final StepTextFieldHandle structureField = new StepTextFieldHandle("structure");
-    private boolean waitingDownload;
-    private String waitingSourceId;
-    private DslScene.DslStep pendingStep;
 
     public ShowStructureScreen(DslScene scene, int sceneIndex, SceneEditorScreen parent) {
-        super(Component.translatable("ponderer.ui.show_structure"), scene, sceneIndex, parent);
+        this(scene, sceneIndex, parent, -1, null);
     }
 
     public ShowStructureScreen(DslScene scene, int sceneIndex, SceneEditorScreen parent,
-                               int editIndex, DslScene.DslStep step) {
+                               int editIndex, @Nullable DslScene.DslStep step) {
         super(Component.translatable("ponderer.ui.show_structure"), scene, sceneIndex, parent, editIndex, step);
     }
 
@@ -93,25 +81,12 @@ public class ShowStructureScreen extends AbstractStepEditorScreen {
         if (step.structure != null && !step.structure.isBlank()) structureField.setValue(step.structure);
     }
 
-    private void openFilePicker() {
-        Minecraft.getInstance().setScreen(new StructurePickerScreen(
-            createReturnContext(),
-            snapshotForm(),
-            "structure",
-            structureField.getValue()));
-    }
-
     @Override
     protected String getStepType() { return "show_structure"; }
 
     @Nullable
     @Override
-    protected DslScene.DslStep buildStep() {
-        if (waitingDownload) {
-            setErrorMessage(UIText.of("ponderer.ui.show_structure.structure.error.wait_download"));
-            return null;
-        }
-        clearStatusMessages();
+    protected DslScene.DslStep buildStructureStep() {
         DslScene.DslStep s = new DslScene.DslStep();
         s.type = "show_structure";
         String sv = scaleField.getValue().trim();
@@ -167,43 +142,6 @@ public class ShowStructureScreen extends AbstractStepEditorScreen {
                 return null;
             }
 
-            if (structure.toLowerCase().startsWith("minecraft:") || structure.toLowerCase().startsWith("ponderer:")) {
-                ResourceLocation source = ResourceLocation.tryParse(structure);
-                if (source == null) {
-                    setErrorMessage(UIText.of("ponderer.ui.show_structure.structure.error.invalid_id"));
-                    return null;
-                }
-
-                ResourceLocation target = source.getNamespace().equals("ponderer")
-                    ? source
-                    : ResourceLocation.fromNamespaceAndPath("ponderer", source.getPath());
-
-                if (source.getNamespace().equals("ponderer") && localStructureExists(target)) {
-                    s.structure = target.toString();
-                    return s;
-                }
-
-                // Try to copy built-in structure from jar before triggering download
-                if (source.getNamespace().equals("ponderer") && com.nododiiiii.ponderer.workspace.api.WorkspaceAccess.get().structures().ensureBuiltinStructure(target.getPath())) {
-                    s.structure = target.toString();
-                    return s;
-                }
-
-                s.structure = target.toString();
-                pendingStep = s;
-                waitingDownload = true;
-                waitingSourceId = source.toString();
-                if (confirmButton != null) {
-                    confirmButton.active = false;
-                }
-                if (structureField.widget() != null) {
-                    structureField.widget().setEditable(false);
-                }
-                PondererClientCommands.requestStructureDownload(source);
-                setErrorMessage(UIText.of("ponderer.ui.show_structure.structure.error.wait_download"));
-                return null;
-            }
-
             s.structure = structure;
         }
         return s;
@@ -216,54 +154,6 @@ public class ShowStructureScreen extends AbstractStepEditorScreen {
         return parseBlockCoordinate(trimmed, label);
     }
 
-    public static void onDownloadResult(String sourceId, String targetId, boolean success, String message) {
-        if (!(ClientFeedback.responseScreen() instanceof ShowStructureScreen screen)
-            || Minecraft.getInstance().screen != screen) {
-            return;
-        }
-        screen.handleDownloadResult(sourceId, success, message);
-    }
-
-    private void handleDownloadResult(String sourceId, boolean success, String message) {
-        if (!waitingDownload) {
-            return;
-        }
-        if (waitingSourceId != null && sourceId != null && !waitingSourceId.equals(sourceId)) {
-            return;
-        }
-
-        waitingDownload = false;
-        waitingSourceId = null;
-        if (confirmButton != null) {
-            confirmButton.active = true;
-        }
-        if (structureField.widget() != null) {
-            structureField.widget().setEditable(true);
-        }
-
-        if (!success || pendingStep == null) {
-            pendingStep = null;
-            setErrorMessage(message == null || message.isBlank()
-                ? UIText.of("ponderer.ui.show_structure.structure.error.not_found", sourceId)
-                : message);
-            return;
-        }
-
-        DslScene.DslStep stepToSave = pendingStep;
-        pendingStep = null;
-        if (attachKeyFrame) {
-            stepToSave.attachKeyFrame = true;
-        }
-
-        if (isEditMode()) {
-            parent.replaceStepAndSave(editIndex, stepToSave);
-        } else {
-            parent.addStepAndSave(stepToSave);
-        }
-        ClientFeedback.continueOn(parent);
-        Minecraft.getInstance().setScreen(parent);
-    }
-
     private boolean isNumeric(String value) {
         for (int i = 0; i < value.length(); i++) {
             if (!Character.isDigit(value.charAt(i))) {
@@ -271,14 +161,5 @@ public class ShowStructureScreen extends AbstractStepEditorScreen {
             }
         }
         return !value.isEmpty();
-    }
-
-    private boolean localStructureExists(ResourceLocation id) {
-        Path path = resolveLocalStructurePath(id);
-        return path != null && Files.exists(path);
-    }
-
-    private Path resolveLocalStructurePath(ResourceLocation id) {
-        return SafePaths.resolveNamespacedPath(com.nododiiiii.ponderer.workspace.api.WorkspaceAccess.get().layout().getStructureDir(), id, "ponderer", ".nbt");
     }
 }

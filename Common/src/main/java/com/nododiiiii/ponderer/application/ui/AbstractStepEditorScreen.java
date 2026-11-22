@@ -483,22 +483,27 @@ public abstract class AbstractStepEditorScreen extends AbstractSceneEditorFormSc
     @Override
     protected boolean saveEdits() {
         clearStatusMessages();
+        DslScene.DslStep step = buildStepForSave();
+        return step != null && commitStep(step);
+    }
 
-        DslScene.DslStep step = buildStep();
-        if (step == null) {
-            return false;
-        }
+    @Nullable
+    protected DslScene.DslStep buildStepForSave() {
+        return buildStep();
+    }
 
+    protected final boolean commitStep(DslScene.DslStep step) {
         if (attachKeyFrame) {
             step.attachKeyFrame = true;
         }
 
         if (stepTarget != null) {
             stepTarget.save(isEditMode() ? editIndex : -1, insertAfterIndex, step);
-        } else if (isEditMode()) {
-            parent.replaceStepAndSave(editIndex, step);
         } else {
-            parent.insertStepAndSave(insertAfterIndex, step);
+            boolean saved = isEditMode()
+                ? parent.replaceStepAndSave(editIndex, step, this)
+                : parent.insertStepAndSave(insertAfterIndex, step, this);
+            if (!saved) return false;
         }
 
         markStateSaved();
@@ -639,8 +644,12 @@ public abstract class AbstractStepEditorScreen extends AbstractSceneEditorFormSc
         if (!saveEdits()) {
             return false;
         }
+        closeAfterStepSave();
+        return true;
+    }
+
+    protected final void closeAfterStepSave() {
         // Nested saves return to their owning panel; top-level saves return to the scene list.
         ScreenOpener.open(stepTarget == null ? parent : stepTarget.returnScreen());
-        return true;
     }
 }

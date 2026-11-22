@@ -13,6 +13,7 @@ import java.util.List;
 public class SceneTypeSelectorScreen extends AbstractReadonlyDeclarativeListScreen {
 
     private final SceneEditorScreen sceneEditor;
+    private boolean selected;
 
     public SceneTypeSelectorScreen(SceneEditorScreen sceneEditor) {
         this(sceneEditor, sceneEditor);
@@ -29,11 +30,15 @@ public class SceneTypeSelectorScreen extends AbstractReadonlyDeclarativeListScre
         entries.add(new FullButtonListEntry(
             UIText.of("ponderer.ui.step.type.show_structure"),
             null,
-            () -> sceneEditor.insertSplitStep("show_structure")));
+            () -> selectType("show_structure")));
         entries.add(new FullButtonListEntry(
             UIText.of("ponderer.ui.step.type.show_interface"),
             null,
-            () -> sceneEditor.insertSplitStep("show_interface")));
+            () -> selectType("show_interface")));
+    }
+
+    private void selectType(String type) {
+        if (!selected) selected = sceneEditor.insertSplitStep(type, this);
     }
 
     @Override
