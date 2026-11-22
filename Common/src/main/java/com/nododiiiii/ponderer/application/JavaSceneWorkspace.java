@@ -13,7 +13,7 @@ import java.nio.file.*;
 import java.util.*;
 
 /**
- * Local source-project bindings persist; scene replacements and source baselines do not.
+ * Local source-project bindings persist; scene replacements and editor revisions are session-local.
  * All entry points run on the client thread. Opening a project never activates uncompiled source.
  */
 public final class JavaSceneWorkspace {
@@ -26,12 +26,11 @@ public final class JavaSceneWorkspace {
     private static final class Source {
         final Path root, file;
         final String relative;
-        String accepted;
         long revision = ++JavaSceneWorkspace.revision;
+        final long bindingRevision = revision;
         DslScene published;
-        Source(Path root, Path file, String relative) throws IOException {
+        Source(Path root, Path file, String relative) {
             this.root = root; this.file = file; this.relative = relative;
-            accepted = Files.readString(file);
         }
     }
     private static Path preferences() {
@@ -49,12 +48,15 @@ public final class JavaSceneWorkspace {
     }
     private static JavaModuleExportManifest manifest(Path root) throws IOException {
         try (Reader reader = Files.newBufferedReader(root.resolve(".ponderer-export/manifest.json"))) {
-            var manifest = GSON.fromJson(reader, JavaModuleExportManifest.class);
-            if (manifest == null || !JavaModuleExportRequest.Mode.JAVA_LIB.name().equals(manifest.mode)
-                || manifest.modId == null || manifest.scenes == null)
-                throw new IOException("The target must contain a Java + Lib export manifest");
-            return manifest;
+            return parseManifest(reader);
         }
+    }
+    private static JavaModuleExportManifest parseManifest(Reader reader) throws IOException {
+        var manifest = GSON.fromJson(reader, JavaModuleExportManifest.class);
+        if (manifest == null || !JavaModuleExportRequest.Mode.JAVA_LIB.name().equals(manifest.mode)
+            || manifest.modId == null || manifest.scenes == null)
+            throw new IOException("The target must contain a Java + Lib export manifest");
+        return manifest;
     }
     public static void bind(Path project) throws IOException {
         load();
@@ -66,13 +68,13 @@ public final class JavaSceneWorkspace {
             PROJECTS.forEach((namespace, path) -> properties.setProperty(namespace, path.toString()));
             StringWriter text = new StringWriter();
             properties.store(text, "Ponderer local Java source projects; no scene content is stored here");
-            writeFiles(new LinkedHashMap<>(Map.of(preferences(), text.toString())), null, null);
+            replace(preferences(), text.toString());
         } catch (IOException error) {
             if (previous == null) PROJECTS.remove(manifest.modId); else PROJECTS.put(manifest.modId, previous);
             throw error;
         }
         if (!root.equals(previous)) SOURCES.entrySet().removeIf(entry -> entry.getKey().startsWith(manifest.modId + ":"));
-        // Capture a baseline, but never import source automatically on startup or binding.
+        // Resolve source identities without importing uncompiled documents on binding.
         for (String id : EditableScenes.sourceIds()) if (id.startsWith(manifest.modId + ":")) source(id);
     }
     private static Source source(DslScene scene) throws IOException {
@@ -115,28 +117,63 @@ public final class JavaSceneWorkspace {
         return source != null && source.published != null
             && draft.javaSourceRevision != source.revision ? SceneCodec.snapshot(source.published) : null;
     }
-    public static SaveOutcome save(DslScene scene) {
+    static SaveOutcome save(DslScene scene, SceneTextBundle baseline) {
         LocalSaveResult result;
         try {
             Source source = source(scene);
             if (source == null) throw new IOException("Bind the target Java + Lib project first");
             String current = Files.readString(source.file);
-            if (!current.equals(source.accepted) || scene.javaSourceRevision != 0 && scene.javaSourceRevision != source.revision)
-                throw new IOException("Java source changed externally; reload and reopen this scene before saving");
-            JavaSceneSource.read(current, scene.id);
+            if (scene.javaSourceRevision != 0 && scene.javaSourceRevision < source.bindingRevision)
+                throw new IOException("Source project binding changed; reopen this scene before saving");
+            SceneCodec.withAnchors(scene);
             EditableScenes.validate(scene);
             var bundle = SceneTextBundle.extract(scene);
-            DslScene document = bundle.document();
-            String rendered = JavaSceneSource.write(current, document);
+            var mergedSource = JavaSceneSource.merge(current, baseline.document(), bundle.document());
+            String rendered = mergedSource.source();
+            DslScene document = mergedSource.document();
+            EditableScenes.validate(document);
             var writes = new LinkedHashMap<Path, String>();
-            var locales = readTexts(source.root, scene.id);
-            bundle.locales().forEach((locale, values) -> locales.computeIfAbsent(locale, ignored -> new TreeMap<>()).putAll(values));
+            var expected = new LinkedHashMap<Path, String>();
+            expected.put(source.file, current);
+            var locales = readTexts(source.root, scene.id, expected);
             Path textRoot = textRoot(source.root, scene.id);
-            locales.forEach((locale, values) -> writes.put(textRoot.resolve(locale + ".json"), GSON.toJson(values) + "\n"));
+            boolean incorporated = mergedSource.includesDiskEdits();
+            var references = new HashSet<String>();
+            SceneTextBundle.visit(document, (text, suggested) -> {
+                if (text != null && text.isReference() && document.id.equals(text.resource())) references.add(text.key());
+                return text;
+            });
+            for (var locale : bundle.locales().entrySet()) {
+                Path file = textRoot.resolve(locale.getKey() + ".json");
+                var before = baseline.locales().getOrDefault(locale.getKey(), Map.of());
+                var values = locales.getOrDefault(locale.getKey(), Map.of());
+                var merged = new TreeMap<>(values);
+                for (var entry : locale.getValue().entrySet()) {
+                    String key = entry.getKey(), old = before.get(key), value = entry.getValue(), disk = values.get(key);
+                    if (Objects.equals(value, old)) {
+                        if (!Objects.equals(value, disk)) incorporated = true;
+                        continue;
+                    }
+                    if (!references.contains(key)) throw new IOException("Text reference changed: " + file + "#" + key);
+                    if (Objects.equals(value, disk)) continue;
+                    if (!Objects.equals(disk, old)) throw new IOException("Conflicting translation: " + file + "#" + key);
+                    merged.put(key, value);
+                }
+                if (!merged.equals(values)) {
+                    expected.putIfAbsent(file, null);
+                    writes.put(file, GSON.toJson(merged) + "\n");
+                    locales.put(locale.getKey(), merged);
+                }
+            }
             writes.put(source.file, rendered);
-            var manifest = manifest(source.root);
+            Path manifestPath = source.root.resolve(".ponderer-export/manifest.json");
+            String manifestText = Files.readString(manifestPath);
+            expected.put(manifestPath, manifestText);
+            var manifest = parseManifest(new StringReader(manifestText));
             if (manifest.generatedSources == null) manifest.generatedSources = new LinkedHashMap<>();
-            manifest.generatedSources.put(source.relative, rendered);
+            String generated = manifest.generatedSources.get(source.relative);
+            // A later full export replaces the entire class. Do not mark handwritten text as generator-owned.
+            if (generated == null || generated.equals(current)) manifest.generatedSources.put(source.relative, rendered);
             for (var entry : manifest.scenes.values()) if (entry.javaFiles != null && entry.javaFiles.contains(source.relative)) {
                 entry.runtimeFeatures = SceneRuntimeRequirements.features(document).stream().sorted().toList();
                 if (entry.resourceFiles == null) entry.resourceFiles = new ArrayList<>();
@@ -145,7 +182,7 @@ public final class JavaSceneWorkspace {
                     if (!entry.resourceFiles.contains(relative)) entry.resourceFiles.add(relative);
                 }
             }
-            writes.put(source.root.resolve(".ponderer-export/manifest.json"), GSON.toJson(manifest) + "\n");
+            writes.put(manifestPath, GSON.toJson(manifest) + "\n");
             // The owned feature declaration is rebuilt from all scenes, including unselected ones.
             var features = new TreeSet<>(Set.of("core", "render_cache"));
             manifest.scenes.values().forEach(entry -> {
@@ -154,25 +191,38 @@ public final class JavaSceneWorkspace {
             });
             Path declaration = source.root.resolve("src/main/resources/META-INF/pondererlib.features/ponderer_export.properties");
             Properties requirements = new Properties();
-            if (Files.isRegularFile(declaration)) try (Reader reader = Files.newBufferedReader(declaration)) { requirements.load(reader); }
+            String featureSource = readIfPresent(declaration);
+            expected.put(declaration, featureSource);
+            if (featureSource != null) requirements.load(new StringReader(featureSource));
             requirements.setProperty("features", String.join(",", features));
             StringWriter featureText = new StringWriter();
             requirements.store(featureText, "Ponderer Java + Lib scene requirements");
             writes.put(declaration, featureText.toString());
-            writeFiles(writes, source.file, current);
-            source.accepted = rendered;
+            writeFiles(writes, expected);
+            document.javaSourceRevision = source.revision = ++revision;
             result = LocalSaveResult.success(source.file, "Saved Java scene to " + source.file);
+            RuntimeException refreshFailure = null;
             try {
-                document.javaSourceRevision = revision + 1;
                 publish(document, locales);
-                scene.javaSourceRevision = source.revision = ++revision;
-                source.published = SceneCodec.snapshot(document);
             }
-            catch (RuntimeException error) { return new SaveOutcome(result, SceneRefreshCoordinator.version(), error); }
+            catch (RuntimeException error) {
+                refreshFailure = error;
+                // The runtime resolver rolled back. The editor must still see the committed translations.
+                SceneTextBundle.visit(document, (text, suggested) -> {
+                    if (text != null && text.isReference() && document.id.equals(text.resource())) {
+                        locales.forEach((lang, values) -> {
+                            if (values.containsKey(text.key())) text.setForLang(lang, values.get(text.key()));
+                        });
+                    }
+                    return text;
+                });
+            }
+            source.published = SceneCodec.snapshot(document);
+            return new SaveOutcome(result, SceneRefreshCoordinator.version(), refreshFailure, document, incorporated);
         } catch (Exception error) {
             result = LocalSaveResult.failure(error.getMessage(), "ponderer.ui.save_error.java_scene", error.getMessage());
         }
-        return new SaveOutcome(result, SceneRefreshCoordinator.version(), null);
+        return new SaveOutcome(result, SceneRefreshCoordinator.version(), null, null);
     }
     /** Explicit reload only: the V menu and reload commands share this entry point. */
     public static int reload() {
@@ -187,8 +237,7 @@ public final class JavaSceneWorkspace {
                 document.runtimeSource = id;
                 document.javaSourceRevision = revision + 1;
                 EditableScenes.validate(document);
-                publish(document, readTexts(source.root, document.id));
-                source.accepted = text;
+                publish(document, readTexts(source.root, document.id, new LinkedHashMap<>()));
                 source.revision = ++revision;
                 source.published = SceneCodec.snapshot(document);
                 changed++;
@@ -233,53 +282,68 @@ public final class JavaSceneWorkspace {
         if (!path.startsWith(resources)) throw new IOException("Text resources are outside the target project");
         return path;
     }
-    private static Map<String, Map<String, String>> readTexts(Path root, String id) throws IOException {
+    private static Map<String, Map<String, String>> readTexts(Path root, String id, Map<Path, String> expected) throws IOException {
         var locales = new TreeMap<String, Map<String, String>>();
         Path directory = textRoot(root, id);
         if (!Files.isDirectory(directory)) return locales;
         try (var paths = Files.list(directory)) {
             for (Path path : paths.filter(p -> p.getFileName().toString().matches("[a-z0-9_]+\\.json")).toList()) {
-                try (Reader reader = Files.newBufferedReader(path)) {
-                    JsonObject object = JsonParser.parseReader(reader).getAsJsonObject();
-                    var values = new TreeMap<String, String>();
-                    object.entrySet().forEach(entry -> {
-                        LocalizedText.ref(id, entry.getKey());
-                        if (!entry.getValue().isJsonPrimitive() || !entry.getValue().getAsJsonPrimitive().isString())
-                            throw new IllegalArgumentException("Text must be a string: " + path + "#" + entry.getKey());
-                        values.put(entry.getKey(), entry.getValue().getAsString());
-                    });
-                    locales.put(path.getFileName().toString().replace(".json", ""), values);
-                }
+                String content = Files.readString(path);
+                expected.put(path, content);
+                JsonObject object = JsonParser.parseString(content).getAsJsonObject();
+                var values = new TreeMap<String, String>();
+                object.entrySet().forEach(entry -> {
+                    LocalizedText.ref(id, entry.getKey());
+                    if (!entry.getValue().isJsonPrimitive() || !entry.getValue().getAsJsonPrimitive().isString())
+                        throw new IllegalArgumentException("Text must be a string: " + path + "#" + entry.getKey());
+                    values.put(entry.getKey(), entry.getValue().getAsString());
+                });
+                locales.put(path.getFileName().toString().replace(".json", ""), values);
             }
         }
         return locales;
     }
-    private static void writeFiles(LinkedHashMap<Path, String> writes, Path source, String expected) throws IOException {
-        var previous = new LinkedHashMap<Path, String>();
+    private static String readIfPresent(Path path) throws IOException {
+        try { return Files.readString(path); }
+        catch (NoSuchFileException missing) { return null; }
+    }
+    private static void checkExpected(Path path, String expected) throws IOException {
+        if (!Objects.equals(readIfPresent(path), expected)) throw new IOException("File changed during save: " + path);
+    }
+    private static void writeFiles(LinkedHashMap<Path, String> writes, Map<Path, String> expected) throws IOException {
+        var written = new ArrayList<Path>();
         try {
+            for (var entry : expected.entrySet()) checkExpected(entry.getKey(), entry.getValue());
             for (var entry : writes.entrySet()) {
                 Path path = entry.getKey();
-                if (path.equals(source) && !Files.readString(path).equals(expected)) throw new IOException("Java source changed during save");
-                previous.put(path, Files.exists(path) ? Files.readString(path) : null);
-                replace(path, entry.getValue());
+                if (Objects.equals(expected.get(path), entry.getValue())) continue;
+                replace(path, entry.getValue(), true, expected.get(path));
+                written.add(path);
             }
+            for (var entry : expected.entrySet()) checkExpected(entry.getKey(), writes.getOrDefault(entry.getKey(), entry.getValue()));
         } catch (IOException error) {
-            var restored = new ArrayList<>(previous.entrySet());
-            Collections.reverse(restored);
-            for (var entry : restored) try {
-                if (entry.getValue() == null) Files.deleteIfExists(entry.getKey());
-                else replace(entry.getKey(), entry.getValue());
+            for (Path path : written.reversed()) try {
+                checkExpected(path, writes.get(path));
+                if (expected.get(path) == null) Files.deleteIfExists(path);
+                else replace(path, expected.get(path), true, writes.get(path));
             } catch (IOException rollback) { error.addSuppressed(rollback); }
             throw error;
         }
     }
     private static void replace(Path path, String text) throws IOException {
+        replace(path, text, false, null);
+    }
+    private static void replace(Path path, String text, boolean check, String expected) throws IOException {
         Files.createDirectories(path.getParent());
         Path temporary = Files.createTempFile(path.getParent(), ".ponderer-java-", ".tmp");
         try {
             Files.writeString(temporary, text, StandardCharsets.UTF_8);
-            try { Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
-            catch (AtomicMoveNotSupportedException ignored) { Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING); }
+            if (check) checkExpected(path, expected);
+            if (check && expected == null) Files.move(temporary, path);
+            else {
+                try { Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
+                catch (AtomicMoveNotSupportedException ignored) { Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING); }
+            }
         } finally { Files.deleteIfExists(temporary); }
     }
     public static void close() {

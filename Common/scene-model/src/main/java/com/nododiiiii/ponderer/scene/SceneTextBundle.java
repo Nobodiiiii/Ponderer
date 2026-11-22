@@ -5,6 +5,14 @@ import java.util.*;
 /** Extracts portable per-scene text files. Existing semantic keys survive reordering and edits. */
 public record SceneTextBundle(DslScene document, Map<String, Map<String, String>> locales) {
     public static SceneTextBundle extract(DslScene source) {
+        return extract(source, true);
+    }
+
+    public static SceneTextBundle forEditBaseline(DslScene source) {
+        return extract(source, false);
+    }
+
+    private static SceneTextBundle extract(DslScene source, boolean exporting) {
         DslScene document = SceneCodec.copy(source);
         var locales = new TreeMap<String, Map<String, String>>();
         var reserved = new HashSet<String>();
@@ -15,9 +23,10 @@ public record SceneTextBundle(DslScene document, Map<String, Map<String, String>
         var generated = new HashSet<String>();
         var assigned = new HashMap<String, Map<String, String>>();
         visit(document, (text, suggested) -> {
-            if (text == null) return null;
+            // Inline text in a hand-authored source has no corresponding file key until the first save.
+            if (text == null || (!exporting && !text.isReference())) return text;
             Map<String, String> values = text.getAllTranslations();
-            if (text.isReference() && values.isEmpty())
+            if (exporting && text.isReference() && values.isEmpty())
                 throw new IllegalArgumentException("Missing text resource " + text.resource() + "#" + text.key());
             if (values.isEmpty()) return text;
             String key;

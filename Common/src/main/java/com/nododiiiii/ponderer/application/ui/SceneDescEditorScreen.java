@@ -20,8 +20,9 @@ import java.util.Map;
 public class SceneDescEditorScreen extends AbstractStatefulDeclarativeFormScreen {
 
     private final DslScene scene;
-    private final int sceneIndex;
-    private final boolean hasMultiScene;
+    private final SceneEditorScreen editor;
+    private int sceneIndex;
+    private boolean hasMultiScene;
     private boolean newSegment;
 
     private LocalizedText originalPonderTitle;
@@ -54,6 +55,7 @@ public class SceneDescEditorScreen extends AbstractStatefulDeclarativeFormScreen
     public SceneDescEditorScreen(DslScene scene, int sceneIndex, SceneEditorScreen parent, boolean newSegment) {
         super(parent, "ponderer.ui.scope.editor", "ponderer.ui.scene_desc");
         this.scene = scene;
+        this.editor = parent;
         this.sceneIndex = sceneIndex;
         this.newSegment = newSegment;
         this.hasMultiScene = scene.scenes != null
@@ -180,15 +182,15 @@ public class SceneDescEditorScreen extends AbstractStatefulDeclarativeFormScreen
             }
         }
 
-        var outcome = new com.nododiiiii.ponderer.application.SceneApplicationService(
-            com.nododiiiii.ponderer.workspace.api.WorkspaceAccess.get().scenes()).save(candidate);
+        var outcome = editor.persist(candidate);
         var saveResult = outcome.persistence();
         if (!saveResult.isSuccess()) {
             setErrorMessage(com.nododiiiii.ponderer.application.ui.WorkspaceMessages.saveError(saveResult));
             return false;
         }
 
-        applySavedScene(candidate);
+        sceneIndex = editor.selectedSegment();
+        hasMultiScene = scene.scenes != null && sceneIndex < scene.scenes.size() && scene.scenes.get(sceneIndex) != null;
         syncStateFromScene();
         markStateSaved();
         newSegment = false;
@@ -274,20 +276,6 @@ public class SceneDescEditorScreen extends AbstractStatefulDeclarativeFormScreen
             }
         }
         return true;
-    }
-
-    private void applySavedScene(DslScene candidate) {
-        scene.javaSourceRevision = candidate.javaSourceRevision;
-        scene.title = candidate.title;
-        scene.tags = candidate.tags;
-        scene.customTags = candidate.customTags;
-        scene.id = candidate.id;
-        if (hasMultiScene && candidate.scenes != null && scene.scenes != null
-            && sceneIndex >= 0 && sceneIndex < candidate.scenes.size() && sceneIndex < scene.scenes.size()) {
-            scene.scenes.get(sceneIndex).title = candidate.scenes.get(sceneIndex).title;
-            scene.scenes.get(sceneIndex).id = candidate.scenes.get(sceneIndex).id;
-        }
-        scene.editable = candidate.editable;
     }
 
     private void syncStateFromScene() {

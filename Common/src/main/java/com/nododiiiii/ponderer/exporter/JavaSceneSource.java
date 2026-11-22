@@ -49,11 +49,82 @@ public final class JavaSceneSource {
     }
 
     public static DslScene read(String source, String sceneId) {
-        JavaSceneSource reader = new JavaSceneSource(source, sceneId);
-        Object value = reader.method("loadDocument");
-        if (!(value instanceof DslScene document) || !sceneId.equals(document.id))
-            throw new IllegalArgumentException("Java scene identity must remain " + sceneId);
+        return new JavaSceneSource(source, sceneId).readDocument();
+    }
+
+    private DslScene readDocument() {
+        Object value = method("loadDocument");
+        if (!(value instanceof DslScene document) || !scope.equals(document.id))
+            throw new IllegalArgumentException("Java scene identity must remain " + scope);
         return SceneCodec.withAnchors(document);
+    }
+
+    public record Merged(String source, DslScene document, boolean includesDiskEdits) {}
+
+    /** Apply only the editor's changes to data methods in the latest host source. */
+    public static Merged merge(String current, DslScene baseline, DslScene edited) {
+        var disk = new JavaSceneSource(current, edited.id);
+        var diskDocument = disk.readDocument();
+        diskDocument.runtimeSource = edited.runtimeSource;
+        var before = generatedMethods(baseline);
+        var after = generatedMethods(edited);
+        // A handwritten loadDocument may stop calling a method or change segment order.
+        // Check the observable document as well as the edits to the actual host text.
+        var expected = generatedMethods(diskDocument);
+        var names = new LinkedHashSet<>(before.keySet());
+        names.addAll(after.keySet());
+        for (String name : names) {
+            String value = mergeMethod(name, before.get(name), after.get(name), expected.get(name));
+            if (value == null) expected.remove(name);
+            else expected.put(name, value);
+        }
+        var result = new StringBuilder(current);
+        var additions = new StringBuilder();
+        String newline = current.contains("\r\n") ? "\r\n" : "\n";
+        for (var entry : after.entrySet()) {
+            if (!before.containsKey(entry.getKey()) && !disk.bodies.containsKey(entry.getKey()))
+                additions.append(newline).append(newline).append(entry.getValue().replace("\n", newline));
+        }
+        for (String name : before.keySet()) {
+            if (!disk.bodies.containsKey(name) && after.containsKey(name) && !before.get(name).equals(after.get(name)))
+                throw new IllegalArgumentException(name + "() (missing on disk)");
+        }
+        for (Body body : disk.bodies.values().stream().sorted(Comparator.comparingInt(Body::start).reversed()).toList()) {
+            String name = body.name, old = before.get(name), ours = after.get(name);
+            String theirs = current.substring(body.start, body.end);
+            String replacement = Objects.toString(mergeMethod(name, old, ours, theirs), "");
+            if (name.equals("loadDocument")) replacement += additions;
+            result.replace(body.start, body.end, replacement);
+        }
+        String rendered = updateNotice(result.toString());
+        DslScene saved = read(rendered, edited.id);
+        saved.runtimeSource = edited.runtimeSource;
+        var actual = generatedMethods(saved);
+        if (!actual.equals(expected)) {
+            names.addAll(actual.keySet());
+            names.addAll(expected.keySet());
+            String method = names.stream().filter(name -> !Objects.equals(actual.get(name), expected.get(name))).findFirst().orElse("loadDocument");
+            throw new IllegalArgumentException(method + "() (source calls no longer match the edited scene)");
+        }
+        return new Merged(rendered, saved, !actual.equals(after));
+    }
+
+    private static String mergeMethod(String name, String base, String edited, String current) {
+        if (Objects.equals(base, edited)) return current;
+        if (base != null && edited != null && current != null) return SourceLineMerge.merge(name + "()", base, edited, current);
+        String normalized = current == null ? null : current.replace("\r\n", "\n");
+        if (Objects.equals(normalized, edited)) return current;
+        if (Objects.equals(normalized, base)) return edited;
+        throw new IllegalArgumentException(name + "()");
+    }
+
+    private static Map<String, String> generatedMethods(DslScene document) {
+        // Use a class boundary so the reader locates members exactly as in the real host.
+        String members = "class Scene {\n" + JavaSceneSources.members(document) + "}";
+        var reader = new JavaSceneSource(members, document.id);
+        var methods = new LinkedHashMap<String, String>();
+        reader.bodies.forEach((name, body) -> methods.put(name, members.substring(body.start, body.end)));
+        return methods;
     }
 
     /** Replace data methods only; keep the host runtime, extension installation and other handwritten methods. */
@@ -68,7 +139,12 @@ public final class JavaSceneSource {
             Body body = replaced.get(i);
             result.replace(body.start, body.end, i == 0 ? JavaSceneSources.members(document).stripTrailing() : "");
         }
-        String rendered = result.toString();
+        String rendered = updateNotice(result.toString());
+        read(rendered, document.id);
+        return rendered;
+    }
+
+    private static String updateNotice(String rendered) {
         String legacyNotice = "// Auto-generated by The Ponderer — do not edit; will be overwritten on next export.\n"
             + "// 由思索者自动生成 — 请勿手动修改；下次导出时会被覆盖。\n";
         // Old exports carry a misleading source-editing notice. Preserve the original line endings otherwise.
@@ -77,7 +153,6 @@ public final class JavaSceneSource {
             int secondLine = rendered.indexOf('\n', rendered.indexOf('\n') + 1);
             rendered = NOTICE + rendered.substring(secondLine + 1);
         }
-        read(rendered, document.id);
         return rendered;
     }
 

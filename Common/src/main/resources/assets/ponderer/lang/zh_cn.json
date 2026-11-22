@@ -1,4 +1,5 @@
 {
+  "ponderer.ui.save_error.merge": "无法安全合并 %s。请检查磁盘上的文件后重试；编辑草稿已保留。",
   "ponderer.ui.java_source.project": "源码工程",
   "ponderer.ui.java_source.project.tooltip": "对应Java源码的项目目录",
   "ponderer.ui.java_source.bound": "已绑定 Java 源码工程：%s",

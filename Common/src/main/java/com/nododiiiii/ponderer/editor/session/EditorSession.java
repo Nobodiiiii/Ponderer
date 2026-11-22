@@ -13,6 +13,41 @@ public final class EditorSession {
     private long version;
     public EditorSession(DslScene draft, int segment) { this.draft = draft; this.segment = segment; }
     public DslScene draft() { return draft; }
+    /** Open child forms also hold this draft, so update it in place after a save. */
+    public void acceptSaved(DslScene saved) {
+        draft.formatVersion = saved.formatVersion;
+        draft.requiredCapabilities = saved.requiredCapabilities;
+        draft.id = saved.id;
+        draft.internalId = saved.internalId;
+        draft.exported = saved.exported;
+        draft.runtimeSource = saved.runtimeSource;
+        draft.items = saved.items;
+        draft.title = saved.title;
+        draft.structure = saved.structure;
+        draft.structures = saved.structures;
+        draft.tags = saved.tags;
+        draft.customTags = saved.customTags;
+        draft.editable = saved.editable;
+        draft.scenes = saved.scenes;
+        draft.nbtFilter = saved.nbtFilter;
+        draft.itemNbtFilters = saved.itemNbtFilters;
+        draft.pack = saved.pack;
+        draft.triggerMode = saved.triggerMode;
+        draft.hintStyle = saved.hintStyle;
+        draft.triggerStructure = saved.triggerStructure;
+        draft.triggerStructureRange = saved.triggerStructureRange;
+        draft.triggerCoord1 = saved.triggerCoord1;
+        draft.triggerCoord2 = saved.triggerCoord2;
+        draft.onlyFirstTime = saved.onlyFirstTime;
+        draft.hintFrequency = saved.hintFrequency;
+        draft.hintAuto = saved.hintAuto;
+        draft.hintTitle = saved.hintTitle;
+        draft.hintSubtitle = saved.hintSubtitle;
+        draft.hintTitleText = saved.hintTitleText;
+        draft.hintSubtitleText = saved.hintSubtitleText;
+        draft.sourceFile = saved.sourceFile;
+        draft.javaSourceRevision = saved.javaSourceRevision;
+    }
     public long version() { return version; }
     public SceneSnapshot snapshot() { return SceneSnapshot.of(draft); }
     public void selectSegment(int segment) { this.segment = segment; }

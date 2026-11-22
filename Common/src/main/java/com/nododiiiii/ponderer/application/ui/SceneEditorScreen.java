@@ -4,6 +4,8 @@ import com.nododiiiii.ponderer.support.ui.UIText;
 import com.nododiiiii.ponderer.editor.preview.SceneEditorPreview;
 import com.nododiiiii.ponderer.editor.session.UndoManager;
 import com.nododiiiii.ponderer.Config;
+import com.nododiiiii.ponderer.application.SceneApplicationService;
+import com.nododiiiii.ponderer.application.api.SaveOutcome;
 import com.nododiiiii.ponderer.scene.DslScene;
 import com.nododiiiii.ponderer.scene.SceneCodec;
 import com.nododiiiii.ponderer.editor.api.EditCommand;
@@ -53,6 +55,8 @@ public class SceneEditorScreen extends AbstractDeclarativeListScreen {
     private static PonderScreenNavigation.ReturnState pendingPonderReturnState = null;
 
     private final DslScene scene;
+    private final SceneApplicationService saves;
+    private boolean lastSaveMerged;
     private final com.nododiiiii.ponderer.editor.session.EditorSession session;
     @Nullable
     private final PonderScreenNavigation.ReturnState ponderReturnState;
@@ -79,6 +83,7 @@ public class SceneEditorScreen extends AbstractDeclarativeListScreen {
         this.session = new com.nododiiiii.ponderer.editor.session.EditorSession(scene, sceneIndex);
         this.scene = session.draft();
         com.nododiiiii.ponderer.application.JavaSceneWorkspace.track(this.scene);
+        saves = new SceneApplicationService(com.nododiiiii.ponderer.workspace.api.WorkspaceAccess.get(), this.scene);
         preview.enablePlaybackControl();
         this.sceneIndex = sceneIndex;
         this.ponderReturnState = ponderReturnState;
@@ -735,24 +740,31 @@ public class SceneEditorScreen extends AbstractDeclarativeListScreen {
     }
 
     private void performUndo() {
-        if (!requireWritable()) return;
-        if (!session.undo(undoManager())) return;
-        copiedSteps.clear();
-        saveToFile();
-        rebuildListPreservingScroll();
+        restoreHistory(false);
     }
 
     private void performRedo() {
-        if (!requireWritable()) return;
-        if (!session.redo(undoManager())) return;
+        restoreHistory(true);
+    }
+
+    private void restoreHistory(boolean redo) {
+        if (!requireWritable() || !hasSelectedSegment()) return;
+        var history = undoManager();
+        var steps = history.peek(redo);
+        if (steps == null) return;
+        var previous = getSteps();
+        var candidate = SceneCodec.snapshot(scene);
+        candidate.scenes.get(sceneIndex).steps = steps;
+        if (!saveToFile(candidate, this)) return;
+        if (!lastSaveMerged) {
+            if (redo) history.redo(previous);
+            else history.undo(previous);
+        }
         copiedSteps.clear();
-        saveToFile();
         rebuildListPreservingScroll();
     }
 
     private List<DslScene.DslStep> getSteps() { return session.steps(); }
-
-    private List<DslScene.DslStep> getMutableSteps() { return session.mutableSteps(); }
 
     private List<DslScene.SceneSegment> getScenes() {
         if (scene.scenes != null && !scene.scenes.isEmpty()) {
@@ -880,7 +892,7 @@ public class SceneEditorScreen extends AbstractDeclarativeListScreen {
         edit.apply(draftSteps);
         candidate.scenes.get(sceneIndex).steps = draftSteps;
         if (!saveToFile(candidate, feedback)) return false;
-        undoManager().saveState(previousSteps);
+        if (!lastSaveMerged) undoManager().saveState(previousSteps);
         return true;
     }
 
@@ -920,41 +932,21 @@ public class SceneEditorScreen extends AbstractDeclarativeListScreen {
     }
 
     public void removeStepAndSave(int index) {
-        if (!requireWritable()) return;
-        List<DslScene.DslStep> steps = getMutableSteps();
-        if (index >= 0 && index < steps.size()) {
-            session.execute(mutable -> {
-                mutable.remove(index);
-            }, undoManager());
-            saveToFile();
+        if (index >= 0 && index < getSteps().size() && editStepsAndSave(steps -> steps.remove(index), this)) {
             rebuildListPreservingScroll();
         }
     }
 
     private void moveStepUp(int index) {
-        if (!requireWritable()) return;
-        List<DslScene.DslStep> steps = getMutableSteps();
-        if (index > 0 && index < steps.size()) {
-            session.execute(mutable -> {
-                DslScene.DslStep temp = mutable.get(index);
-                mutable.set(index, mutable.get(index - 1));
-                mutable.set(index - 1, temp);
-            }, undoManager());
-            saveToFile();
+        if (index > 0 && index < getSteps().size()
+            && editStepsAndSave(steps -> java.util.Collections.swap(steps, index, index - 1), this)) {
             rebuildListPreservingScroll();
         }
     }
 
     private void moveStepDown(int index) {
-        if (!requireWritable()) return;
-        List<DslScene.DslStep> steps = getMutableSteps();
-        if (index >= 0 && index < steps.size() - 1) {
-            session.execute(mutable -> {
-                DslScene.DslStep temp = mutable.get(index);
-                mutable.set(index, mutable.get(index + 1));
-                mutable.set(index + 1, temp);
-            }, undoManager());
-            saveToFile();
+        if (index >= 0 && index < getSteps().size() - 1
+            && editStepsAndSave(steps -> java.util.Collections.swap(steps, index, index + 1), this)) {
             rebuildListPreservingScroll();
         }
     }
@@ -989,7 +981,7 @@ public class SceneEditorScreen extends AbstractDeclarativeListScreen {
         candidate.scenes.add(newSceneIndex, segment);
         if (!saveToFile(candidate, selector)) return false;
 
-        sceneIndex = newSceneIndex;
+        sceneIndex = indexOfSegment(segment.id, newSceneIndex);
         session.selectSegment(sceneIndex);
         rememberListScroll(0);
         clearCurrentPonderHistory();
@@ -1014,21 +1006,56 @@ public class SceneEditorScreen extends AbstractDeclarativeListScreen {
         return candidate;
     }
 
-    private boolean saveToFile() {
-        return saveToFile(scene, this);
+    int selectedSegment() { return sceneIndex; }
+
+    boolean incorporatedDiskEdits() { return lastSaveMerged; }
+
+    private int indexOfSegment(String id, int fallback) {
+        if (scene.scenes == null || scene.scenes.isEmpty()) return 0;
+        if (id != null) for (int i = 0; i < scene.scenes.size(); i++) {
+            var segment = scene.scenes.get(i);
+            if (segment != null && id.equals(segment.id)) return i;
+        }
+        return Math.clamp(fallback, 0, scene.scenes.size() - 1);
+    }
+
+    SaveOutcome persist(DslScene document) {
+        String selected = document.scenes != null && sceneIndex >= 0 && sceneIndex < document.scenes.size()
+            && document.scenes.get(sceneIndex) != null ? document.scenes.get(sceneIndex).id : null;
+        var outcome = saves.save(document);
+        if (outcome.persisted()) {
+            lastSaveMerged = outcome.merged();
+            if (lastSaveMerged) {
+                clearCurrentPonderHistory();
+                copiedSteps.clear();
+            } else if (!copiedSteps.isEmpty() && selected != null) {
+                // Metadata forms copy steps, and Java saves reparse their calls with fresh IDs.
+                // The submitted and saved step order agree when no external edit was incorporated.
+                var submitted = StepEditorContext.getStepsForScene(document, sceneIndex);
+                var saved = StepEditorContext.getStepsForScene(outcome.document(), sceneIndex);
+                if (submitted != null && saved != null && submitted.size() == saved.size()) {
+                    var selection = new java.util.HashMap<String, DslScene.DslStep>();
+                    copiedSteps.forEach((step, copy) -> selection.put(step.id, copy));
+                    copiedSteps.clear();
+                    for (int i = 0; i < submitted.size(); i++) {
+                        var step = submitted.get(i);
+                        if (step != null && selection.containsKey(step.id)) copiedSteps.put(saved.get(i), selection.get(step.id));
+                    }
+                }
+            }
+            session.acceptSaved(outcome.document());
+            sceneIndex = indexOfSegment(selected, sceneIndex);
+            session.selectSegment(sceneIndex);
+        }
+        return outcome;
     }
 
     private boolean saveToFile(DslScene document, AbstractDeclarativeScreen feedback) {
-        var outcome = new com.nododiiiii.ponderer.application.SceneApplicationService(
-            com.nododiiiii.ponderer.workspace.api.WorkspaceAccess.get().scenes()).save(document);
+        var outcome = persist(document);
         if (!outcome.persisted()) {
             feedback.acceptFeedback(Component.literal(WorkspaceMessages.saveError(outcome.persistence())), FeedbackLevel.ERROR);
             return false;
         }
-        scene.scenes = document.scenes;
-        scene.editable = document.editable;
-        scene.internalId = document.internalId;
-        scene.javaSourceRevision = document.javaSourceRevision;
         if (outcome.refreshFailure() != null) {
             setErrorMessage(UIText.of("ponderer.ui.save_error.refresh_after_save", outcome.refreshFailure().getMessage()));
             return true;
@@ -1074,17 +1101,11 @@ public class SceneEditorScreen extends AbstractDeclarativeListScreen {
         if (!requireWritable()) return;
         if (scene.scenes != null && scene.scenes.size() > 1
             && sceneIndex >= 0 && sceneIndex < scene.scenes.size()) {
-            if (!(scene.scenes instanceof ArrayList)) {
-                scene.scenes = new ArrayList<>(scene.scenes);
-            }
-            scene.scenes.remove(sceneIndex);
-            if (sceneIndex >= scene.scenes.size()) {
-                sceneIndex = scene.scenes.size() - 1;
-                session.selectSegment(sceneIndex);
-            }
+            DslScene candidate = SceneCodec.snapshot(scene);
+            candidate.scenes.remove(sceneIndex);
+            if (!saveToFile(candidate, this)) return;
             clearCurrentPonderHistory();
             rememberListScroll(0);
-            saveToFile();
             Minecraft.getInstance().setScreen(this);
         }
     }
@@ -1092,8 +1113,9 @@ public class SceneEditorScreen extends AbstractDeclarativeListScreen {
     private void deletePonderAndExit() {
         if (!requireWritable()) return;
         if (scene.runtimeSource != null) {
-            scene.scenes = new ArrayList<>();
-            if (saveToFile()) Minecraft.getInstance().setScreen(null);
+            DslScene candidate = SceneCodec.snapshot(scene);
+            candidate.scenes = new ArrayList<>();
+            if (saveToFile(candidate, this)) Minecraft.getInstance().setScreen(null);
             return;
         }
         clearCurrentPonderHistory();

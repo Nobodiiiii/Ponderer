@@ -459,31 +459,12 @@ public class TriggerEditorScreen extends AbstractSceneEditorFormScreen {
             candidate.triggerCoord2 = null;
         }
 
-        var outcome = new com.nododiiiii.ponderer.application.SceneApplicationService(
-            com.nododiiiii.ponderer.workspace.api.WorkspaceAccess.get().scenes()).save(candidate);
+        var outcome = parent.persist(candidate);
         var saveResult = outcome.persistence();
         if (!saveResult.isSuccess()) {
             setErrorMessage(com.nododiiiii.ponderer.application.ui.WorkspaceMessages.saveError(saveResult));
             return false;
         }
-
-        scene.javaSourceRevision = candidate.javaSourceRevision;
-        scene.items = candidate.items;
-        scene.nbtFilter = candidate.nbtFilter;
-        scene.itemNbtFilters = candidate.itemNbtFilters;
-        scene.triggerMode = candidate.triggerMode;
-        scene.hintAuto = candidate.hintAuto;
-        scene.hintTitle = candidate.hintTitle;
-        scene.hintSubtitle = candidate.hintSubtitle;
-        scene.hintTitleText = candidate.hintTitleText;
-        scene.hintSubtitleText = candidate.hintSubtitleText;
-        scene.hintStyle = candidate.hintStyle;
-        scene.hintFrequency = candidate.hintFrequency;
-        scene.onlyFirstTime = candidate.onlyFirstTime;
-        scene.triggerStructure = candidate.triggerStructure;
-        scene.triggerStructureRange = candidate.triggerStructureRange;
-        scene.triggerCoord1 = candidate.triggerCoord1;
-        scene.triggerCoord2 = candidate.triggerCoord2;
 
         if (outcome.refreshFailure() != null) {
             setErrorMessage(UIText.of("ponderer.ui.save_error.refresh_after_save", outcome.refreshFailure().getMessage()));

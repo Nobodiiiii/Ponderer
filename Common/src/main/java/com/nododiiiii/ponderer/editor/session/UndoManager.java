@@ -54,6 +54,10 @@ public class UndoManager {
     }
 
     public boolean canUndo() { return !undoStack.isEmpty(); }
+    public List<DslScene.DslStep> peek(boolean redo) {
+        String json = (redo ? redoStack : undoStack).peek();
+        return json == null ? null : GSON.fromJson(json, STEP_LIST_TYPE);
+    }
     public boolean canRedo() { return !redoStack.isEmpty(); }
 
     public void clear() {

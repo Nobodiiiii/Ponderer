@@ -1,4 +1,5 @@
 {
+  "ponderer.ui.save_error.merge": "Could not safely merge %s. Check the file and retry. Your draft is still open.",
   "ponderer.ui.java_source.project": "Source project",
   "ponderer.ui.java_source.project.tooltip": "Project directory for the corresponding Java source code",
   "ponderer.ui.java_source.bound": "Bound Java source project: %s",

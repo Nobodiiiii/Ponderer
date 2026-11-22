@@ -22,6 +22,10 @@ public interface SceneRepository {
 
     LocalSaveResult saveSceneToLocalDetailed(DslScene scene);
 
+    record EditedScene(LocalSaveResult result, DslScene document) {}
+
+    EditedScene saveEdit(DslScene base, DslScene edited, Path originalPath, boolean existed);
+
     boolean saveSceneToLocal(DslScene scene);
 
     String serializeLocalScene(DslScene scene);

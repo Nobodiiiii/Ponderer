@@ -210,6 +210,11 @@ public abstract class AbstractStepEditorScreen extends AbstractSceneEditorFormSc
             if (response == ConfirmationScreen.Response.Cancel) return;
             if (response == ConfirmationScreen.Response.Confirm) {
                 if (!saveEdits()) return;
+                // A merge can move this step or its segment. Re-enter from the updated list.
+                if (stepTarget == null && parent.incorporatedDiskEdits()) {
+                    closeAfterStepSave();
+                    return;
+                }
             } else {
                 discardEdits();
             }

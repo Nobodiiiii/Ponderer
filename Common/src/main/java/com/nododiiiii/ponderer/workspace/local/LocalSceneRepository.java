@@ -177,14 +177,23 @@ public final class LocalSceneRepository implements SceneRepository {
     }
 
     public synchronized LocalSaveResult saveSceneToLocalDetailed(DslScene scene) {
+        return save(scene, null, null, false).result();
+    }
+
+    @Override
+    public synchronized EditedScene saveEdit(DslScene base, DslScene edited, Path originalPath, boolean existed) {
+        return save(edited, base, originalPath, existed);
+    }
+
+    private EditedScene save(DslScene scene, DslScene base, Path originalPath, boolean existed) {
         LocalSaveResult validationFailure = validateLocalSceneSave(scene);
         if (validationFailure != null) {
             LOGGER.warn(validationFailure.englishMessage());
-            return validationFailure;
+            return new EditedScene(validationFailure, null);
         }
-        if (scene.runtimeSource != null) return LocalSaveResult.failure(
+        if (scene.runtimeSource != null) return new EditedScene(LocalSaveResult.failure(
             "Java scenes must be saved to a bound source project",
-            SAVE_ERROR_KEY_PREFIX + "java_scene", "Java scenes must be saved to a bound source project");
+            SAVE_ERROR_KEY_PREFIX + "java_scene", "Java scenes must be saved to a bound source project"), null);
 
         Path filePath = workspace.layout.resolveLocalScenePath(scene);
         if (filePath == null) {
@@ -193,29 +202,59 @@ public final class LocalSceneRepository implements SceneRepository {
                 SAVE_ERROR_KEY_PREFIX + "file_name_invalid"
             );
             LOGGER.warn(failure.englishMessage());
-            return failure;
+            return new EditedScene(failure, null);
         }
 
         try {
+            sanitizeScene(scene);
+            String expected = null;
+            boolean create = false;
+            SceneJsonMerge.Document merged = null;
+            if (base != null) {
+                if (originalPath == null) throw SceneJsonMerge.conflict(scene.id);
+                if (base.id.equals(scene.id) && !originalPath.equals(filePath)) throw SceneJsonMerge.conflict(originalPath.toString());
+                expected = readIfPresent(originalPath);
+                if (existed != (expected != null)) throw SceneJsonMerge.conflict(originalPath.toString());
+                create = !filePath.equals(originalPath) || !existed;
+                if (create && Files.exists(filePath)) throw SceneJsonMerge.conflict(filePath.toString());
+                if (expected != null) {
+                    merged = SceneJsonMerge.prepare(base, scene, expected, this::sanitizeScene);
+                    scene = merged.scene();
+                }
+            }
             Files.createDirectories(filePath.getParent());
-            String json = serializeLocalScene(scene);
             Path temporary = Files.createTempFile(filePath.getParent(), ".scene-", ".tmp");
             try {
-                Files.writeString(temporary, json, StandardCharsets.UTF_8);
-                try { Files.move(temporary, filePath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
-                catch (java.nio.file.AtomicMoveNotSupportedException ignored) { Files.move(temporary, filePath, StandardCopyOption.REPLACE_EXISTING); }
+                Files.writeString(temporary, merged == null ? SceneCodec.pretty(scene) : merged.json(), StandardCharsets.UTF_8);
+                if (base != null && !java.util.Objects.equals(expected, readIfPresent(originalPath)))
+                    throw SceneJsonMerge.conflict(originalPath.toString());
+                if (create) Files.move(temporary, filePath);
+                else {
+                    try { Files.move(temporary, filePath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
+                    catch (java.nio.file.AtomicMoveNotSupportedException ignored) { Files.move(temporary, filePath, StandardCopyOption.REPLACE_EXISTING); }
+                }
             } finally { Files.deleteIfExists(temporary); }
             if (scene.pack != null && !scene.pack.isBlank()) {
                 workspace.packs.deleteDirectoryRecursive(workspace.layout.getReadonlyCachePackSceneDir(scene.pack));
                 workspace.packs.deleteDirectoryRecursive(workspace.layout.getReadonlyCachePackStructureDir(scene.pack));
             }
             LOGGER.info("Saved scene {} to {}", scene.id, filePath);
-            return LocalSaveResult.success(filePath, "Saved scene '" + scene.id + "' to " + filePath);
+            if (base != null) scene.sourceFile = filePath.getFileName().toString();
+            return new EditedScene(LocalSaveResult.success(filePath, "Saved scene '" + scene.id + "' to " + filePath), scene);
+        } catch (RuntimeException e) {
+            if (base == null) throw e;
+            String location = filePath + " " + e.getMessage();
+            return new EditedScene(LocalSaveResult.failure("Cannot merge " + location, SAVE_ERROR_KEY_PREFIX + "merge", location), null);
         } catch (IOException e) {
             LocalSaveResult failure = mapIoFailure(scene.id, filePath, e);
             LOGGER.error(failure.englishMessage(), e);
-            return failure;
+            return new EditedScene(failure, null);
         }
+    }
+
+    private static String readIfPresent(Path path) throws IOException {
+        try { return Files.readString(path); }
+        catch (NoSuchFileException absent) { return null; }
     }
 
     public boolean saveSceneToLocal(DslScene scene) {
