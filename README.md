@@ -1,5 +1,10 @@
 # Ponderer
 
+[![GitHub stars](https://img.shields.io/github/stars/Nobodiiiii/Ponderer?style=flat&logo=github&label=GitHub%20stars)](https://github.com/Nobodiiiii/Ponderer)
+[![Modrinth downloads](https://img.shields.io/modrinth/dt/voXQB5Hr?logo=modrinth&label=Modrinth%20downloads&color=1bd96a)](https://modrinth.com/mod/the-ponderer)
+[![CurseForge downloads](https://img.shields.io/curseforge/dt/1461949?logo=curseforge&label=CurseForge%20downloads&color=f16436)](https://www.curseforge.com/minecraft/mc-mods/the-ponderer)
+[![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 [中文](#中文) | [English](#english)
 
 ## 中文
