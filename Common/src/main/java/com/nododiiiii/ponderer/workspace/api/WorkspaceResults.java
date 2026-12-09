@@ -1,6 +1,10 @@
 package com.nododiiiii.ponderer.workspace.api;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.util.Arrays;
 import java.util.List;
 
@@ -9,6 +13,13 @@ public final class WorkspaceResults {
     private WorkspaceResults() {}
 
     public record SyncFileRef(String id, @javax.annotation.Nullable String pack, Path path) {
+    }
+
+    public record FileStamp(long size, FileTime modified, @javax.annotation.Nullable Object fileKey) {
+        public static FileStamp read(Path path) throws IOException {
+            var attrs = Files.readAttributes(path, BasicFileAttributes.class);
+            return new FileStamp(attrs.size(), attrs.lastModifiedTime(), attrs.fileKey());
+        }
     }
 
     public static class PackUpdateInfo {

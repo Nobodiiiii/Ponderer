@@ -80,7 +80,7 @@ public final class PondererLibFabricClient implements ClientModInitializer {
             });
             ClientTickEvents.START_CLIENT_TICK.register(client -> PonderSceneTextLayer.cancelPending());
         }
-        if (RuntimeOption.PREVIEW_ITEM_TOOLTIP.enabled()) {
+        if (RuntimeOption.FREE_PREVIEW.enabled()) {
             ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
                 PonderPreviewTooltip tooltip = PonderPreviewTooltip.create(screen);
                 if (tooltip == null) return;

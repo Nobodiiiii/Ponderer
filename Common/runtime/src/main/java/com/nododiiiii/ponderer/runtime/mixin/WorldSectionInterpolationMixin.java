@@ -1,13 +1,11 @@
 package com.nododiiiii.ponderer.runtime.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import com.nododiiiii.ponderer.runtime.api.RuntimeOption;
 import com.nododiiiii.ponderer.runtime.render.PonderInterpolationSnapshot;
+import com.nododiiiii.ponderer.runtime.viewer.PonderFreePreview;
+import com.nododiiiii.ponderer.runtime.viewer.PonderUiPreviewAccess;
 import net.createmod.ponder.api.element.WorldSectionElement;
 import net.createmod.ponder.foundation.element.WorldSectionElementImpl;
-import net.createmod.ponder.foundation.ui.PonderUI;
-import com.nododiiiii.ponderer.runtime.viewer.PonderUiPreviewAccess;
-import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -19,8 +17,8 @@ public class WorldSectionInterpolationMixin {
     @ModifyExpressionValue(method = "reverseTransformVec", at = @At(value = "INVOKE",
         target = "Lnet/createmod/catnip/animation/AnimationTickHolder;getPartialTicks()F", remap = false))
     private float ponderer$freezePreviewPicking(float original) {
-        if (RuntimeOption.FREE_PREVIEW.enabled() && Minecraft.getInstance().screen instanceof PonderUI ui) {
-            var preview = ((PonderUiPreviewAccess) ui).ponderer$getFreePreview();
+        if (PonderFreePreview.enabled() && PonderFreePreview.currentPonderUi() instanceof PonderUiPreviewAccess access) {
+            var preview = access.ponderer$getFreePreview();
             if (preview.isActive()) {
                 return preview.partialTicks();
             }

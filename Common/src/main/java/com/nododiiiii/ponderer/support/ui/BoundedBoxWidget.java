@@ -1,26 +1,17 @@
 package com.nododiiiii.ponderer.support.ui;
 
-import net.createmod.catnip.gui.widget.BoxWidget;
-
-/** A box whose position, size, border and mouse bounds describe the same rectangle. */
-public class BoundedBoxWidget extends BoxWidget {
+/** Retains the application widget type for existing controls. */
+public class BoundedBoxWidget extends com.nododiiiii.ponderer.runtime.ui.BoundedBoxWidget {
 
     public BoundedBoxWidget() {
-        this(0, 0);
+        super();
     }
 
     public BoundedBoxWidget(int x, int y) {
-        this(x, y, 24, 24);
+        super(x, y);
     }
 
     public BoundedBoxWidget(int x, int y, int width, int height) {
         super(x, y, width, height);
-        box.withBorderOffset(-2);
-    }
-
-    @Override
-    public boolean isMouseOver(double mouseX, double mouseY) {
-        return active && visible && mouseX >= getX() && mouseY >= getY()
-            && mouseX < getX() + getWidth() && mouseY < getY() + getHeight();
     }
 }

@@ -35,7 +35,7 @@ public final class PonderPreviewTooltip extends AbstractWidget {
 
     @Nullable
     public static PonderPreviewTooltip create(Screen screen) {
-        if (!PonderUiFeaturesAccess.enhanced(screen) || !RuntimeOption.PREVIEW_ITEM_TOOLTIP.enabled()) return null;
+        if (!PonderUiFeaturesAccess.enhanced(screen) || !RuntimeOption.FREE_PREVIEW.enabled()) return null;
         if (!(screen instanceof PonderUI ui)) return null;
         PonderFreePreview preview = PonderFreePreview.find(screen);
         return preview == null ? null : new PonderPreviewTooltip(ui, preview);

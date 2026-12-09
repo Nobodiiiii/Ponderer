@@ -55,7 +55,7 @@ final class PondererLibNeoForgeClient {
                 PonderSceneTextLayer.afterRender(event.getScreen(), event.getGuiGraphics()));
             NeoForge.EVENT_BUS.addListener((ClientTickEvent.Pre event) -> PonderSceneTextLayer.cancelPending());
         }
-        if (RuntimeOption.PREVIEW_ITEM_TOOLTIP.enabled()) {
+        if (RuntimeOption.FREE_PREVIEW.enabled()) {
             NeoForge.EVENT_BUS.addListener((ScreenEvent.Init.Post event) -> {
                 PonderPreviewTooltip tooltip = PonderPreviewTooltip.create(event.getScreen());
                 if (tooltip != null) event.addListener(tooltip);

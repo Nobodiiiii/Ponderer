@@ -149,7 +149,7 @@ public final class ResourceSceneContents {
     }
 
     public static void onItemTagsUpdated() {
-        if (CONTENTS.stream().anyMatch(content -> content.engine.catalog().getScenes().stream().anyMatch(SceneItemBindings::hasTagBindings)))
+        if (CONTENTS.stream().anyMatch(content -> content.engine.catalog().hasTagBindings()))
             dirty = true;
     }
 

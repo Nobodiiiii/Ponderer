@@ -19,8 +19,12 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.WeakHashMap;
 import java.util.stream.Stream;
 import com.nododiiiii.ponderer.workspace.api.*;
 import com.nododiiiii.ponderer.workspace.api.WorkspaceResults.*;
@@ -34,6 +38,11 @@ public final class LocalSceneRepository implements SceneRepository {
     private static final String PACKS_SUBDIR = "_packs";
     private static final String SAVE_ERROR_KEY_PREFIX = "ponderer.ui.save_error.";
     private final WorkspaceFiles workspace;
+    private final Map<MinecraftServer, Map<Path, CachedScriptRef>> serverScripts = new WeakHashMap<>();
+
+    /** A null ref remembers an invalid document until the file changes. I/O failures are retried. */
+    private record CachedScriptRef(FileStamp stamp, @javax.annotation.Nullable SyncFileRef ref) {}
+
     LocalSceneRepository(WorkspaceFiles workspace) { this.workspace = workspace; }
 
     public DslScene copyScene(@javax.annotation.Nullable DslScene scene) {
@@ -72,37 +81,30 @@ public final class LocalSceneRepository implements SceneRepository {
         return true;
     }
 
-    public List<SyncFileRef> collectServerScriptRefs(MinecraftServer server) {
+    public synchronized List<SyncFileRef> collectServerScriptRefs(MinecraftServer server) {
         workspace.layout.ensureServerPackLayoutMigrated(server);
 
         Path flatRoot = workspace.layout.getServerSceneDir(server);
         Path packsRoot = workspace.layout.getServerPacksRoot(server);
-        if (!Files.exists(flatRoot) && !Files.exists(packsRoot)) {
-            return List.of();
-        }
-
-        List<SyncFileRef> entries = new ArrayList<>();
-        collectServerSceneRefsFromRoot(flatRoot, null, entries);
-
-        if (!Files.exists(packsRoot)) {
-            return entries;
-        }
-
-        try (Stream<Path> packDirs = Files.list(packsRoot)) {
-            for (Path packDir : packDirs.filter(Files::isDirectory).sorted().toList()) {
-                String packId = packDir.getFileName() != null ? packDir.getFileName().toString() : null;
-                if (packId == null || packId.isBlank()) {
-                    continue;
+        Map<Path, CachedScriptRef> previous = serverScripts.getOrDefault(server, Map.of());
+        Map<Path, CachedScriptRef> next = new LinkedHashMap<>();
+        collectServerSceneRefsFromRoot(flatRoot, null, previous, next);
+        if (Files.isDirectory(packsRoot)) {
+            try (Stream<Path> packDirs = Files.list(packsRoot)) {
+                for (Path packDir : packDirs.filter(Files::isDirectory).sorted().toList()) {
+                    String pack = packDir.getFileName().toString();
+                    if (!pack.isBlank()) collectServerSceneRefsFromRoot(packDir.resolve(SCRIPT_DIR), pack, previous, next);
                 }
-                collectServerSceneRefsFromRoot(packDir.resolve(SCRIPT_DIR), packId, entries);
+            } catch (IOException e) {
+                LOGGER.warn("Failed to collect packed server scripts", e);
             }
-        } catch (Exception e) {
-            LOGGER.warn("Failed to collect packed server scripts", e);
         }
-        return entries;
+        serverScripts.put(server, next);
+        return next.values().stream().map(CachedScriptRef::ref).filter(Objects::nonNull).toList();
     }
 
-    void collectServerSceneRefsFromRoot(Path root, @javax.annotation.Nullable String explicitPack, List<SyncFileRef> entries) {
+    private void collectServerSceneRefsFromRoot(Path root, @javax.annotation.Nullable String explicitPack,
+                                               Map<Path, CachedScriptRef> previous, Map<Path, CachedScriptRef> next) {
         if (root == null || !Files.exists(root)) {
             return;
         }
@@ -112,9 +114,17 @@ public final class LocalSceneRepository implements SceneRepository {
                     .filter(path -> !path.startsWith(root.resolve(PACKS_SUBDIR)))
                     .sorted(Comparator.comparing(Path::toString))
                     .toList()) {
-                SyncFileRef ref = toServerSceneRef(root, path, explicitPack);
-                if (ref != null) {
-                    entries.add(ref);
+                try {
+                    FileStamp stamp = FileStamp.read(path);
+                    CachedScriptRef cached = previous.get(path);
+                    if (cached == null || !stamp.equals(cached.stamp())) {
+                        String json = Files.readString(path, StandardCharsets.UTF_8);
+                        SyncFileRef ref = toServerSceneRef(root, path, explicitPack, json);
+                        cached = new CachedScriptRef(stamp, ref);
+                    }
+                    next.put(path, cached);
+                } catch (IOException e) {
+                    LOGGER.warn("Failed to read server scene file: {}", path, e);
                 }
             }
         } catch (Exception e) {
@@ -122,9 +132,8 @@ public final class LocalSceneRepository implements SceneRepository {
         }
     }
 
-    SyncFileRef toServerSceneRef(Path root, Path file, @javax.annotation.Nullable String explicitPack) {
+    private SyncFileRef toServerSceneRef(Path root, Path file, @javax.annotation.Nullable String explicitPack, String json) {
         try {
-            String json = Files.readString(file, StandardCharsets.UTF_8);
             DslScene scene = SceneCodec.decode(json);
             if (scene == null || scene.id == null || scene.id.isBlank()) {
                 LOGGER.warn("Skipping invalid server scene file (missing id): {}", file);

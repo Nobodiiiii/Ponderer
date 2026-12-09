@@ -109,7 +109,10 @@ public class FunctionScreen extends AbstractReadonlyDeclarativeListScreen {
                     "ponderer.ui.mod_config.category.projector.tooltip"),
                 new ButtonDef("ponderer.ui.function_page.keybindings",
                     () -> Minecraft.getInstance().setScreen(new PondererKeyBindingsScreen(this)),
-                    "ponderer.ui.function_page.keybindings.tooltip"))));
+                    "ponderer.ui.function_page.keybindings.tooltip"),
+                new ButtonDef("ponderer.ui.mod_config.category.runtime",
+                    () -> Minecraft.getInstance().setScreen(new PondererRuntimeConfigScreen(this)),
+                    "ponderer.ui.mod_config.category.runtime.tooltip"))));
     }
 
     @Override

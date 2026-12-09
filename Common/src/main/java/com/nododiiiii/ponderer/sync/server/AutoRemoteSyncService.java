@@ -5,6 +5,7 @@ import com.nododiiiii.ponderer.sync.client.SyncMeta;
 import com.mojang.logging.LogUtils;
 import com.nododiiiii.ponderer.sync.protocol.SyncResponsePayload;
 import com.nododiiiii.ponderer.platform.PondererServices;
+import com.nododiiiii.ponderer.workspace.api.WorkspaceResults.FileStamp;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
@@ -36,7 +37,9 @@ public final class AutoRemoteSyncService {
     private static final int MAX_SYNC_FILE_BYTES = 768 * 1024;
     private static final int MAX_SYNC_PAYLOAD_BYTES = 900 * 1024;
 
+    /** Only subscribed players have state. Players with unsent work rotate in dispatch order. */
     private static final Map<UUID, PlayerSyncState> PLAYER_STATES = new LinkedHashMap<>();
+    private static final LinkedHashSet<UUID> pendingPlayers = new LinkedHashSet<>();
     private static Map<ResourceKey, IndexedResource> index = Map.of();
     private static final LinkedHashSet<ResourceKey> recentDeletedKeys = new LinkedHashSet<>();
     private static boolean dirty = true;
@@ -50,17 +53,15 @@ public final class AutoRemoteSyncService {
 
     public static void onServerTick(MinecraftServer server) {
         tickCounter++;
+        if (PLAYER_STATES.isEmpty()) return;
         if (!dirty && tickCounter - lastScanTick >= BACKGROUND_POLL_INTERVAL_TICKS) {
             markDirty();
         }
         if (dirty && tickCounter - dirtySinceTick >= DIRTY_DELAY_TICKS
             && tickCounter - lastScanTick >= MIN_SCAN_INTERVAL_TICKS) {
-            ScanResult result = rebuildIndex(server);
-            if (!result.changed().isEmpty() || !result.deleted().isEmpty()) {
-                enqueueForOnlinePullers(server, result.changed(), result.deleted(), "auto");
-            }
+            enqueueForOnlinePullers(server, rebuildIndex(server));
         }
-        dispatchOne(server);
+        if (!pendingPlayers.isEmpty()) dispatchOne(server);
     }
 
     public static void onRemoteWorkspaceChanged(MinecraftServer server) {
@@ -76,48 +77,35 @@ public final class AutoRemoteSyncService {
             return;
         }
         UploadPermissions.ensurePullAccess(player);
-        if (!UploadPermissions.canPull(player)) {
-            return;
-        }
-        PLAYER_STATES.computeIfAbsent(player.getUUID(), PlayerSyncState::new);
-        if (index.isEmpty()) {
-            markDirty();
-        }
-        // Wait for the client's saved preference before sending any automatic content.
     }
 
     public static void setPlayerEnabled(ServerPlayer player, boolean enabled) {
-        PlayerSyncState state = PLAYER_STATES.computeIfAbsent(player.getUUID(), PlayerSyncState::new);
-        if (state.enabled == enabled) {
-            return;
-        }
-        state.enabled = enabled;
-        state.clearPending();
-        state.lastSentHashes.clear();
-        state.nextAllowedTick = tickCounter;
         if (!enabled) {
+            onPlayerLeft(player.getUUID());
             return;
         }
-        UploadPermissions.ensurePullAccess(player);
-        if (!UploadPermissions.canPull(player)) {
-            return;
-        }
-        if (index.isEmpty()) {
+        if (PLAYER_STATES.containsKey(player.getUUID())) return;
+        PlayerSyncState state = new PlayerSyncState();
+        state.nextAllowedTick = tickCounter;
+        PLAYER_STATES.put(player.getUUID(), state);
+        if (PLAYER_STATES.size() == 1 || dirty) {
+            // The workspace may have changed while polling was suspended.
             markDirty();
+        } else {
+            enqueueForPlayer(player, state, index.keySet(), recentDeletedKeys, "join");
         }
-        // Re-enabling must also catch up on versions that changed while disabled.
-        enqueueChanged(state, keysNeedingSync(state, index.values()), "join");
-        enqueueDeleted(state, recentDeletedKeys, "join");
     }
 
     public static void onPlayerLeft(UUID playerId) {
         if (playerId != null) {
             PLAYER_STATES.remove(playerId);
+            pendingPlayers.remove(playerId);
         }
     }
 
     public static void reset() {
         PLAYER_STATES.clear();
+        pendingPlayers.clear();
         recentDeletedKeys.clear();
         index = Map.of();
         dirty = true;
@@ -178,66 +166,59 @@ public final class AutoRemoteSyncService {
     @Nullable
     private static IndexedResource inspectResource(ResourceKey key, Path path, @Nullable IndexedResource old) {
         try {
-            long size = Files.size(path);
-            long modifiedTime = Files.getLastModifiedTime(path).toMillis();
-            if (old != null && old.path().equals(path) && old.size() == size && old.modifiedTime() == modifiedTime) {
+            FileStamp stamp = FileStamp.read(path);
+            if (old != null && old.path().equals(path) && stamp.equals(old.stamp())) {
                 return old;
             }
 
-            if (size > MAX_SYNC_FILE_BYTES) {
-                return new IndexedResource(key, path, "too_large:" + size + ":" + modifiedTime, size,
-                    modifiedTime, null, "too_large");
+            if (stamp.size() > MAX_SYNC_FILE_BYTES) {
+                return new IndexedResource(key, path, "too_large:" + stamp.size() + ":" + stamp.modified(), stamp,
+                    null, "too_large");
             }
 
             byte[] bytes = Files.readAllBytes(path);
             if (bytes.length > MAX_SYNC_FILE_BYTES) {
-                return new IndexedResource(key, path, "too_large:" + bytes.length + ":" + modifiedTime,
-                    bytes.length, modifiedTime, null, "too_large");
+                return new IndexedResource(key, path, "too_large:" + bytes.length + ":" + stamp.modified(),
+                    stamp, null, "too_large");
             }
-            return new IndexedResource(key, path, SyncMeta.sha256(bytes), bytes.length, modifiedTime, bytes, "");
+            return new IndexedResource(key, path, SyncMeta.sha256(bytes), stamp, bytes, "");
         } catch (Exception e) {
             LOGGER.warn("Failed to inspect remote sync resource {}", path, e);
             return old == null ? null : new IndexedResource(key, path,
-                "read_failed:" + old.hash() + ":" + tickCounter, old.size(), old.modifiedTime(), null, "read_failed");
+                "read_failed", null, null, "read_failed");
         }
     }
 
-    private static void enqueueForOnlinePullers(MinecraftServer server, Collection<ResourceKey> changed,
-                                                Collection<ResourceKey> deleted, String reason) {
+    private static void enqueueForOnlinePullers(MinecraftServer server, ScanResult result) {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             PlayerSyncState state = PLAYER_STATES.get(player.getUUID());
-            if (state == null || !state.enabled) {
-                continue;
+            if (state == null) continue;
+            if (state.needsInitialSync) {
+                enqueueForPlayer(player, state, index.keySet(), recentDeletedKeys, "join");
+            } else if (!result.changed().isEmpty() || !result.deleted().isEmpty()) {
+                enqueueForPlayer(player, state, result.changed(), result.deleted(), "auto");
             }
-            UploadPermissions.ensurePullAccess(player);
-            if (!UploadPermissions.canPull(player)) {
-                continue;
-            }
-            enqueueChanged(state, changed, reason);
-            enqueueDeleted(state, deleted, reason);
         }
     }
 
-    private static Collection<ResourceKey> keysNeedingSync(PlayerSyncState state,
-                                                           Collection<IndexedResource> resources) {
-        List<ResourceKey> keys = new ArrayList<>();
-        for (IndexedResource resource : resources) {
-            String lastHash = state.lastSentHashes.get(resource.key());
-            if (!Objects.equals(lastHash, resource.hash())) {
-                keys.add(resource.key());
-            }
-        }
-        return keys;
+    private static void enqueueForPlayer(ServerPlayer player, PlayerSyncState state, Collection<ResourceKey> changed,
+                                         Collection<ResourceKey> deleted, String reason) {
+        UploadPermissions.ensurePullAccess(player);
+        if (!UploadPermissions.canPull(player)) return;
+        enqueueChanged(state, changed, reason);
+        enqueueDeleted(state, deleted, reason);
+        state.needsInitialSync = false;
+        if (state.isIdle()) pendingPlayers.remove(player.getUUID());
+        else pendingPlayers.add(player.getUUID());
     }
 
     private static void enqueueChanged(PlayerSyncState state, Collection<ResourceKey> keys, String reason) {
         for (ResourceKey key : keys) {
             IndexedResource resource = index.get(key);
-            if (resource == null || Objects.equals(state.lastSentHashes.get(key), resource.hash())) {
-                continue;
-            }
+            if (resource == null) continue;
             state.pendingDeletes.remove(key);
-            state.pendingChanges.add(key);
+            if (Objects.equals(state.lastSentHashes.get(key), resource.hash())) state.pendingChanges.remove(key);
+            else state.pendingChanges.add(key);
         }
         if (!keys.isEmpty()) {
             state.reason = reason;
@@ -261,17 +242,15 @@ public final class AutoRemoteSyncService {
     }
 
     private static void dispatchOne(MinecraftServer server) {
-        for (UUID playerId : new ArrayList<>(PLAYER_STATES.keySet())) {
-            PlayerSyncState state = PLAYER_STATES.remove(playerId);
-            if (state == null) {
-                continue;
-            }
+        var pending = pendingPlayers.iterator();
+        while (pending.hasNext()) {
+            UUID playerId = pending.next();
+            PlayerSyncState state = PLAYER_STATES.get(playerId);
+            if (tickCounter - state.nextAllowedTick < 0) continue;
+            pending.remove();
             ServerPlayer player = server.getPlayerList().getPlayer(playerId);
             if (player == null) {
-                continue;
-            }
-            PLAYER_STATES.put(playerId, state);
-            if (!state.enabled || state.isIdle() || tickCounter < state.nextAllowedTick) {
+                PLAYER_STATES.remove(playerId);
                 continue;
             }
             if (!UploadPermissions.canPull(player)) {
@@ -286,6 +265,8 @@ public final class AutoRemoteSyncService {
             state.nextAllowedTick = tickCounter + PLAYER_PAYLOAD_COOLDOWN_TICKS;
             if (payload.finalChunk()) {
                 state.reason = "";
+            } else {
+                pendingPlayers.add(playerId);
             }
             return;
         }
@@ -373,7 +354,7 @@ public final class AutoRemoteSyncService {
     private record ResourceKey(String category, String id, @Nullable String pack, boolean script) {
     }
 
-    private record IndexedResource(ResourceKey key, Path path, String hash, long size, long modifiedTime,
+    private record IndexedResource(ResourceKey key, Path path, String hash, @Nullable FileStamp stamp,
                                    @Nullable byte[] bytes, String skipReason) {
     }
 
@@ -384,12 +365,9 @@ public final class AutoRemoteSyncService {
         private final Map<ResourceKey, String> lastSentHashes = new LinkedHashMap<>();
         private final LinkedHashSet<ResourceKey> pendingChanges = new LinkedHashSet<>();
         private final LinkedHashSet<ResourceKey> pendingDeletes = new LinkedHashSet<>();
-        private boolean enabled;
+        private boolean needsInitialSync = true;
         private int nextAllowedTick;
         private String reason = "";
-
-        private PlayerSyncState(UUID playerId) {
-        }
 
         private boolean isIdle() {
             return pendingChanges.isEmpty() && pendingDeletes.isEmpty();

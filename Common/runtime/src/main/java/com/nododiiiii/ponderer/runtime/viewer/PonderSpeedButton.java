@@ -6,6 +6,8 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
 public class PonderSpeedButton extends PonderButton {
+    public static final int HEIGHT = 18;
+
     private Component label;
 
     /** Aligns the complete box around a native Ponder button's content origin. */
@@ -14,7 +16,7 @@ public class PonderSpeedButton extends PonderButton {
     }
 
     public PonderSpeedButton(int x, int y, int width, Component label, Component description, Runnable callback) {
-        super(x, y, width, 18);
+        super(x, y, width, HEIGHT);
         box.withBorderOffset(-2);
         this.label = label;
         withPadding(0, 0);

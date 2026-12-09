@@ -76,6 +76,12 @@ public class PonderTextListWidget extends AbstractWidget {
         return ((PonderUiPreviewAccess) ponderUi).ponderer$getFreePreview().getTextPanelTop() + BORDER_SIZE;
     }
 
+    public void updateLayout() {
+        int top = top(ponderUi);
+        setY(top - BORDER_SIZE);
+        setHeight(Math.max(60, ponderUi.height - top - BOTTOM_PAD) + 2 * BORDER_SIZE);
+    }
+
     public boolean isPanelVisible() {
         boolean currentDefault = com.nododiiiii.ponderer.runtime.api.PlaybackPreferences.textProgress();
         if (configuredDefault != currentDefault) {

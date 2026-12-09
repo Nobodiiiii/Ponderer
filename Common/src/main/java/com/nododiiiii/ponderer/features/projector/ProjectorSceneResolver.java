@@ -1,16 +1,12 @@
 package com.nododiiiii.ponderer.features.projector;
 
-import com.nododiiiii.ponderer.scene.DslScene;
-import com.nododiiiii.ponderer.runtime.api.SceneItemBindings;
+import com.nododiiiii.ponderer.application.api.RuntimeAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 public final class ProjectorSceneResolver {
 
@@ -27,14 +23,7 @@ public final class ProjectorSceneResolver {
             return List.of();
         }
 
-        Set<String> result = new LinkedHashSet<>();
-        for (DslScene scene : com.nododiiiii.ponderer.application.api.RuntimeAccess.engine().catalog().getScenes()) {
-            if (scene == null || scene.id == null || !SceneItemBindings.matchesWithNbt(scene, stack)) {
-                continue;
-            }
-            result.add(scene.sceneKey());
-        }
-        return new ArrayList<>(result);
+        return RuntimeAccess.engine().catalog().sceneKeysFor(stack);
     }
 
 }

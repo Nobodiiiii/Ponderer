@@ -12,7 +12,6 @@ import com.nododiiiii.ponderer.runtime.viewer.UiAnchorPoint;
 import net.createmod.catnip.animation.LerpedFloat;
 import net.createmod.ponder.foundation.PonderScene;
 import net.createmod.ponder.foundation.ui.PonderUI;
-import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
@@ -55,7 +54,7 @@ public class SceneTransformOffsetMixin {
 
     @Unique
     private PonderFreePreview ponderer$preview() {
-        if (Minecraft.getInstance().screen instanceof PonderUI ui && ui instanceof PonderUiPreviewAccess access) {
+        if (PonderFreePreview.currentPonderUi() instanceof PonderUiPreviewAccess access) {
             PonderFreePreview preview = access.ponderer$getFreePreview();
             if (preview.appliesTo(ponderer$scene)) {
                 return preview;
@@ -118,8 +117,8 @@ public class SceneTransformOffsetMixin {
             ? access.ponderer$getScaleOverride().getValue(pt)
             : original;
         // Keep the stored script scale untouched, including during seeking and replay.
-        if (Minecraft.getInstance().screen instanceof PonderUI ui
-            && ui instanceof PonderUiZoomAccess zoom
+        PonderUI ui = PonderFreePreview.currentPonderUi();
+        if (ui instanceof PonderUiZoomAccess zoom
             && ((PonderUIAccessor) ui).ponderer$getScenes().contains(scene)) {
             scale *= zoom.ponderer$getUserZoom();
         }

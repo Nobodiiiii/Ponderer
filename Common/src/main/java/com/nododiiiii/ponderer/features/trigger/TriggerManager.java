@@ -35,6 +35,7 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -49,7 +50,7 @@ public final class TriggerManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final int CHECK_INTERVAL = 20; // ticks between checks (1 second)
     private static int tickCounter = 0;
-    private static boolean loggedOnce = false;
+    private static volatile List<DslScene> triggerScenes = List.of();
 
     @Nullable
     private static DslScene activeScene = null;
@@ -76,6 +77,41 @@ public final class TriggerManager {
         WorldFeedback.clear("trigger");
     }
     private TriggerManager() {}
+
+    /** Rebuild the ordered trigger list when the product publishes a catalog. */
+    public static void updateScenes(List<DslScene> scenes) {
+        triggerScenes = scenes.stream()
+                .filter(scene -> "coordinate".equals(scene.triggerMode) || "structure".equals(scene.triggerMode))
+                .map(TriggerManager::triggerMetadata)
+                .toList();
+        activeScene = null;
+        LOGGER.debug("Indexed {} trigger scenes out of {} scenes", triggerScenes.size(), scenes.size());
+    }
+
+    /** Keep just the detached fields used for matching, hints and opening the bound item. */
+    private static DslScene triggerMetadata(DslScene scene) {
+        DslScene trigger = new DslScene();
+        trigger.id = scene.id;
+        trigger.pack = scene.pack;
+        trigger.items = copyList(scene.items);
+        trigger.itemNbtFilters = copyList(scene.itemNbtFilters);
+        trigger.nbtFilter = scene.nbtFilter;
+        trigger.triggerMode = scene.triggerMode;
+        trigger.triggerCoord1 = copyList(scene.triggerCoord1);
+        trigger.triggerCoord2 = copyList(scene.triggerCoord2);
+        trigger.triggerStructure = scene.triggerStructure;
+        trigger.hintAuto = resolveHintFreq(scene, "auto");
+        trigger.hintTitle = resolveHintFreq(scene, "title");
+        trigger.hintSubtitle = resolveHintFreq(scene, "subtitle");
+        trigger.hintTitleText = scene.hintTitleText;
+        trigger.hintSubtitleText = scene.hintSubtitleText;
+        return trigger;
+    }
+
+    @Nullable
+    private static <T> List<T> copyList(@Nullable List<T> values) {
+        return values == null ? null : new ArrayList<>(values);
+    }
 
     /**
      * Called every client tick from platform event handlers.
@@ -133,10 +169,9 @@ public final class TriggerManager {
         if (activeScene != null) {
             String sceneKey = activeScene.sceneKey();
 
-            // Resolve per-style frequencies (new parallel model or legacy fallback)
-            String autoFreq = resolveHintFreq(activeScene, "auto");
-            String titleFreq = resolveHintFreq(activeScene, "title");
-            String subtitleFreq = resolveHintFreq(activeScene, "subtitle");
+            String autoFreq = activeScene.hintAuto;
+            String titleFreq = activeScene.hintTitle;
+            String subtitleFreq = activeScene.hintSubtitle;
 
             // --- Auto trigger: open ponder directly on zone entry ---
             if (autoFreq != null && shouldShow(autoFreq, sceneKey + ":auto")) {
@@ -177,21 +212,7 @@ public final class TriggerManager {
         if (player == null) return null;
         BlockPos playerPos = player.blockPosition();
 
-        List<DslScene> scenes = com.nododiiiii.ponderer.application.api.RuntimeAccess.engine().catalog().getScenes();
-        if (!loggedOnce) {
-            int triggerCount = 0;
-            for (DslScene s : scenes) {
-                if (s.triggerMode != null && !"none".equals(s.triggerMode)) triggerCount++;
-            }
-            if (triggerCount > 0) {
-                LOGGER.info("TriggerManager checking {} scenes ({} with triggers)", scenes.size(), triggerCount);
-            }
-            loggedOnce = true;
-        }
-
-        for (DslScene scene : scenes) {
-            if (scene.triggerMode == null || "none".equals(scene.triggerMode)) continue;
-
+        for (DslScene scene : triggerScenes) {
             if ("coordinate".equals(scene.triggerMode)) {
                 if (isInCoordinateRange(playerPos, scene)) return scene;
             } else if ("structure".equals(scene.triggerMode)) {

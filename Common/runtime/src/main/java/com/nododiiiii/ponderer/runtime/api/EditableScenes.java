@@ -71,6 +71,9 @@ public final class EditableScenes {
     public static List<DslScene> scenes() {
         return SOURCES.values().stream().map(source -> SceneCodec.snapshot(source.document)).toList();
     }
+    public static boolean hasTagBindings() {
+        return SOURCES.values().stream().anyMatch(source -> SceneItemBindings.hasTagBindings(source.document));
+    }
     /** Enumerate source bindings without cloning registered documents. */
     public static List<String> sourceIds() { return List.copyOf(SOURCES.keySet()); }
     public static void release(RuntimeEngine engine) {

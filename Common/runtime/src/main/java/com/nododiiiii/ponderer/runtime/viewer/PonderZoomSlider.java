@@ -72,6 +72,11 @@ public class PonderZoomSlider extends AbstractSliderButton {
     }
 
     @Override
+    public boolean isMouseOver(double mouseX, double mouseY) {
+        return visible && active && super.isMouseOver(mouseX, mouseY);
+    }
+
+    @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button == 1 && active && visible && isMouseOver(mouseX, mouseY)) {
             value = .5;

@@ -1,9 +1,10 @@
 package com.nododiiiii.ponderer.application;
 
-import com.nododiiiii.ponderer.runtime.api.SceneItemBindings;
+import com.nododiiiii.ponderer.runtime.api.EditableScenes;
 import net.createmod.ponder.foundation.PonderIndex;
 import com.mojang.logging.LogUtils;
 import com.nododiiiii.ponderer.application.api.RuntimeAccess;
+import com.nododiiiii.ponderer.features.trigger.TriggerManager;
 import com.nododiiiii.ponderer.scene.DslScene;
 import com.nododiiiii.ponderer.feedback.ClientFeedback;
 import com.nododiiiii.ponderer.feedback.FeedbackLevel;
@@ -20,7 +21,9 @@ public final class SceneRefreshCoordinator {
     /** Initial bootstrap only, before Ponder registers its plugins. Writes use refresh(). */
     public static int loadCatalog() {
         var scenes = com.nododiiiii.ponderer.workspace.api.WorkspaceAccess.get().scenes().loadScenes();
-        com.nododiiiii.ponderer.application.api.RuntimeAccess.engine().catalog().setScenes(localScenes(scenes));
+        var local = localScenes(scenes);
+        RuntimeAccess.engine().catalog().setScenes(local);
+        TriggerManager.updateScenes(local);
         version++;
         return scenes.size();
     }
@@ -29,7 +32,7 @@ public final class SceneRefreshCoordinator {
     public static int refresh() {
         com.nododiiiii.ponderer.runtime.api.SceneTexts.refresh();
         var scenes = com.nododiiiii.ponderer.workspace.api.WorkspaceAccess.get().scenes().loadScenes();
-        publish(scenes, true);
+        publish(scenes);
         return scenes.size();
     }
     public static int refreshAndReport() {
@@ -48,35 +51,47 @@ public final class SceneRefreshCoordinator {
         return () -> invalidations.remove(listener);
     }
     public static void reloadPonderIndex() {
-        var scenes = new java.util.ArrayList<>(RuntimeAccess.engine().catalog().getScenes());
-        scenes.addAll(com.nododiiiii.ponderer.runtime.api.EditableScenes.overrides());
-        publish(scenes, false);
+        try {
+            PonderIndex.reload();
+        } catch (RuntimeException failure) {
+            recoverPonderIndex(failure);
+            throw failure;
+        } finally {
+            notifyListeners();
+        }
     }
     private static List<DslScene> localScenes(List<DslScene> scenes) {
         return scenes.stream().filter(scene -> scene.runtimeSource == null).toList();
     }
-    private static void publish(List<DslScene> scenes, boolean advanceVersion) {
+    private static void publish(List<DslScene> scenes) {
         var catalog = RuntimeAccess.engine().catalog();
         var previous = catalog.getScenes();
-        catalog.setScenes(localScenes(scenes));
+        var local = localScenes(scenes);
+        catalog.setScenes(local);
         try {
             PonderIndex.reload();
-            if (advanceVersion) version++;
+            TriggerManager.updateScenes(local);
+            version++;
         } catch (RuntimeException failure) {
             catalog.setScenes(previous);
-            try { PonderIndex.reload(); }
-            catch (RuntimeException recovery) { failure.addSuppressed(recovery); }
+            recoverPonderIndex(failure);
             throw failure;
         } finally {
-            for (Runnable listener : invalidations) {
-                try { listener.run(); }
-                catch (RuntimeException failure) { LogUtils.getLogger().warn("Ponder catalog listener failed", failure); }
-            }
+            notifyListeners();
+        }
+    }
+    private static void recoverPonderIndex(RuntimeException failure) {
+        try { PonderIndex.reload(); }
+        catch (RuntimeException recovery) { failure.addSuppressed(recovery); }
+    }
+    private static void notifyListeners() {
+        for (Runnable listener : invalidations) {
+            try { listener.run(); }
+            catch (RuntimeException failure) { LogUtils.getLogger().warn("Ponder catalog listener failed", failure); }
         }
     }
     public static void onItemTagsUpdated() {
-        if (java.util.stream.Stream.concat(RuntimeAccess.engine().catalog().getScenes().stream(),
-                com.nododiiiii.ponderer.runtime.api.EditableScenes.scenes().stream()).anyMatch(SceneItemBindings::hasTagBindings)) {
+        if (RuntimeAccess.engine().catalog().hasTagBindings() || EditableScenes.hasTagBindings()) {
             try { reloadPonderIndex(); }
             catch (RuntimeException failure) { reportFailure(failure); }
         }

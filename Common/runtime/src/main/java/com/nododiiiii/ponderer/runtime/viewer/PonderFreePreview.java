@@ -2,7 +2,9 @@ package com.nododiiiii.ponderer.runtime.viewer;
 
 import com.nododiiiii.ponderer.runtime.api.PlaybackInputLocks;
 import com.nododiiiii.ponderer.runtime.api.RuntimeOption;
+import com.nododiiiii.ponderer.runtime.config.RuntimeClientConfig;
 import com.nododiiiii.ponderer.runtime.mixin.PonderUIAccessor;
+import com.nododiiiii.ponderer.runtime.ui.RuntimeDialogScreen;
 import net.createmod.ponder.foundation.PonderScene;
 import net.createmod.ponder.foundation.ui.PonderButton;
 import net.createmod.ponder.foundation.ui.PonderUI;
@@ -20,8 +22,10 @@ import javax.annotation.Nullable;
 
 /** Temporary camera controls; the scripted camera and its animation chasers stay untouched. */
 public final class PonderFreePreview {
+    private static final int BUTTON_GAP = 4;
     private final PonderUI ui;
     private PonderSpeedButton button;
+    private PonderSpeedButton optionsButton;
     private PonderScene scene;
     private float partialTicks;
     private float originalZoom;
@@ -41,11 +45,33 @@ public final class PonderFreePreview {
         int width = Minecraft.getInstance().font.width(label) + 20;
         int right = slider == null ? ui.width - PonderTextListWidget.OUTER_RIGHT_PADDING : slider.getBarRight();
         int top = slider == null ? PonderTextListWidget.OUTER_RIGHT_PADDING : slider.getPreviewButtonY();
-        button = new PreviewButton(right - width, top, width, label);
-        button.active = canToggle();
-        button.visible = button.active;
+        button = new PreviewButton(right - PonderSpeedButton.HEIGHT - BUTTON_GAP - width, top, width, label);
         updateButton();
         return button;
+    }
+
+    public PonderSpeedButton createOptionsButton(Runnable open) {
+        int side = button.getHeight();
+        var tooltip = Component.translatable("ponderer.ui.preview.options.tooltip");
+        optionsButton = new PonderSpeedButton(ui.width - PonderTextListWidget.OUTER_RIGHT_PADDING - side,
+            button.getY(), side, Component.literal("×"), tooltip, open);
+        return optionsButton;
+    }
+
+    public void clearButtons() {
+        button = null;
+        optionsButton = null;
+    }
+
+    public static boolean enabled() {
+        return !RuntimeClientConfig.previewDisabledForSession() && RuntimeOption.FREE_PREVIEW.enabled();
+    }
+
+    @Nullable
+    public static PonderUI currentPonderUi() {
+        Screen screen = Minecraft.getInstance().screen;
+        if (screen instanceof RuntimeDialogScreen dialog) screen = dialog.source();
+        return screen instanceof PonderUI ponder ? ponder : null;
     }
 
     @Nullable
@@ -72,9 +98,9 @@ public final class PonderFreePreview {
 
     public int getTextPanelTop() {
         // The hint row above the button also separates its bottom from the panel's outer border.
-        if (button != null) return button.getY() + button.getHeight() + PonderSmallHint.getRowHeight(ui);
+        if (button != null && button.visible) return button.getY() + button.getHeight() + PonderSmallHint.getRowHeight(ui);
         for (var child : ui.children()) {
-            if (child instanceof PonderZoomSlider slider) return slider.getPreviewButtonY();
+            if (child instanceof PonderZoomSlider slider && slider.visible) return slider.getPreviewButtonY();
         }
         return PonderTextListWidget.OUTER_RIGHT_PADDING;
     }
@@ -98,7 +124,7 @@ public final class PonderFreePreview {
     }
 
     private boolean canToggle() {
-        return PonderUiFeaturesAccess.enhanced(ui) && RuntimeOption.FREE_PREVIEW.enabled() && !PlaybackInputLocks.isLocked();
+        return PonderUiFeaturesAccess.enhanced(ui) && enabled() && !PlaybackInputLocks.isLocked();
     }
 
     public void toggle() {
@@ -126,16 +152,24 @@ public final class PonderFreePreview {
         pitch = yaw = 0;
         panX = panY = 0;
         dragButton = -1;
+        PonderUI.ponderPartialTicksPaused = 0;
         ((PonderUiZoomAccess) ui).ponderer$setUserZoom(originalZoom);
         ((PonderUIAccessor) ui).ponderer$setIdentifyMode(false);
         updateButton();
     }
 
-    public void tick() {
-        if (button != null) {
-            button.active = canToggle();
-            button.visible = button.active;
+    public void updateButtonVisibility(boolean controlsVisible) {
+        if (button == null) return;
+        boolean shown = controlsVisible && canToggle();
+        button.active = button.visible = shown;
+        optionsButton.active = optionsButton.visible = shown;
+        if (!shown && (ui.getFocused() == button || ui.getFocused() == optionsButton)) {
+            ui.setFocused(null);
+            ui.setDragging(false);
         }
+    }
+
+    public void tick() {
         if (!isActive()) {
             return;
         }
@@ -190,12 +224,7 @@ public final class PonderFreePreview {
 
     public boolean mouseClicked(double x, double y, int mouseButton) {
         if (!isActive() || y >= ui.height - 80 || isOverWidget(x, y)) return false;
-        boolean enabled = switch (mouseButton) {
-            case GLFW.GLFW_MOUSE_BUTTON_LEFT -> RuntimeOption.PREVIEW_ROTATION.enabled();
-            case GLFW.GLFW_MOUSE_BUTTON_RIGHT -> RuntimeOption.PREVIEW_PAN.enabled();
-            default -> false;
-        };
-        if (!enabled) return false;
+        if (mouseButton != GLFW.GLFW_MOUSE_BUTTON_LEFT && mouseButton != GLFW.GLFW_MOUSE_BUTTON_RIGHT) return false;
         dragButton = mouseButton;
         scene.deselect();
         ui.setFocused(null);
@@ -226,7 +255,7 @@ public final class PonderFreePreview {
     }
 
     public boolean mouseScrolled(double x, double y, double delta) {
-        if (!isActive() || !RuntimeOption.PREVIEW_SCROLL_ZOOM.enabled()) {
+        if (!isActive()) {
             return false;
         }
         if (delta != 0 && (ui.children().stream().anyMatch(child -> child instanceof PonderZoomSlider
@@ -234,19 +263,21 @@ public final class PonderFreePreview {
             PonderUiZoomAccess zoom = (PonderUiZoomAccess) ui;
             zoom.ponderer$setUserZoom((float) (zoom.ponderer$getUserZoom() * Math.pow(1.1, delta)));
         }
-        // Keep scrolling inside preview while its wheel gesture is enabled.
+        // Keep scrolling inside preview while it is active.
         return true;
     }
 
     public void renderButtonTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
-        if (button == null || !button.visible || !button.isVisible() || !button.isMouseOver(mouseX, mouseY)) {
-            return;
-        }
+        if (button == null || !button.visible) return;
+        boolean overOptions = optionsButton.isVisible() && optionsButton.isMouseOver(mouseX, mouseY);
+        boolean overPause = button.isVisible() && button.isMouseOver(mouseX, mouseY);
+        if (!overOptions && !overPause) return;
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, RuntimeOption.PLAYER_DEPTH_FIX.enabled() ? PonderRuntimeZLayers.PONDER_BUTTON_LAYER + 500 : 500);
         String action = isActive() ? "ponderer.ui.preview.resume" : "ponderer.ui.preview.pause";
         String title = RuntimeOption.PREVIEW_SHORTCUTS.enabled() ? "ponderer.ui.preview.shortcut" : action;
-        graphics.renderComponentTooltip(ui.getFontRenderer(), controlsTooltip(title, textVisible, true), mouseX, mouseY);
+        List<Component> lines = overOptions ? List.of(optionsButton.getMessage()) : controlsTooltip(title, textVisible, true);
+        graphics.renderComponentTooltip(ui.getFontRenderer(), lines, mouseX, mouseY);
         graphics.pose().popPose();
     }
 
@@ -262,12 +293,9 @@ public final class PonderFreePreview {
     private static List<Component> controlsTooltip(String titleKey, boolean textVisible, boolean playerControls) {
         var lines = new ArrayList<Component>();
         lines.add(Component.translatable(titleKey).withStyle(ChatFormatting.WHITE));
-        if (!playerControls || RuntimeOption.PREVIEW_ROTATION.enabled())
-            lines.add(Component.translatable("ponderer.ui.preview.rotate").withStyle(ChatFormatting.GRAY));
-        if (!playerControls || RuntimeOption.PREVIEW_PAN.enabled())
-            lines.add(Component.translatable("ponderer.ui.preview.pan").withStyle(ChatFormatting.GRAY));
-        if (!playerControls || RuntimeOption.PREVIEW_SCROLL_ZOOM.enabled())
-            lines.add(Component.translatable("ponderer.ui.preview.zoom").withStyle(ChatFormatting.GRAY));
+        lines.add(Component.translatable("ponderer.ui.preview.rotate").withStyle(ChatFormatting.GRAY));
+        lines.add(Component.translatable("ponderer.ui.preview.pan").withStyle(ChatFormatting.GRAY));
+        lines.add(Component.translatable("ponderer.ui.preview.zoom").withStyle(ChatFormatting.GRAY));
         if (!playerControls || RuntimeOption.PREVIEW_SHORTCUTS.enabled())
             lines.add(Component.translatable(textVisible ? "ponderer.ui.preview.hide_text"
                 : "ponderer.ui.preview.show_text").withStyle(ChatFormatting.GRAY));

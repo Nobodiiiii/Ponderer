@@ -19,11 +19,11 @@ features=core,view,interfaces
 
 ## 策略和依赖
 
-在 Catnip 的其他模组列表中搜索 `pondererlib`，打开 **Ponderer Lib → Client Config**，即可编辑 11 个模块开关和 17 个功能子项。每次启动时，Lib 将启动文件里保存的设置载入标准客户端配置 `config/pondererlib-client.toml`。模块开关缺省为 `AUTO`。在界面中确认保存后，Lib 把改动的开关写回启动文件，下次启动游戏时生效。
+在 Catnip 的其他模组列表中搜索 `pondererlib`，打开 **Ponderer Lib → Client Config**，即可编辑启动模块和功能子项。每次启动时，Lib 将启动文件里保存的设置载入标准客户端配置 `config/pondererlib-client.toml`。模块开关缺省为 `AUTO`。在界面中确认保存后，Lib 把改动的开关写回启动文件，下次启动游戏时生效。
 
 也可以直接编辑游戏目录下的 `config/pondererlib.properties`，或用 `-Dpondererlib.config=<文件>` 指定路径。`-Dpondererlib.<能力>=OFF` 可以覆盖对应开关。`features=core,view` 或 `-Dpondererlib.features=core,view` 可以补充启动需求。
 
-播放器、时间线和核心渲染各有一个子菜单。子项默认均为 `true`，只在所属模块启用时生效。例如，在启动文件里写入以下两行，可以关闭倍速和进度条拖动，保留点击跳转和自由预览。Catnip 中对应 **Player Options → Speed** 和 **Timeline Options → Drag Seek**。保存后重启游戏。
+功能子项默认均为 `true`，只在所属模块启用时生效。例如，在启动文件里写入以下两行，可以关闭倍速和进度条拖动，保留点击跳转和自由预览。Catnip 中对应 **Player Options → Speed** 和 **Timeline Options → Drag Seek**。保存后重启游戏。
 
 ```properties
 player_options.speed=false
@@ -32,10 +32,11 @@ timeline_options.drag_seek=false
 
 | 子菜单 / 启动文件键前缀 | 可独立开关的功能 |
 | --- | --- |
-| Player Options / `player_options.` | 倍速 `speed`、缩放滑条 `zoom_slider`、文本进度面板 `text_progress_panel`、自由预览 `free_preview`、在文本面板上方绘制场景字幕 `scene_text_layer`、场景深度修复 `depth_fix` |
-| 自由预览操作 / `player_options.` | 旋转 `preview_rotation`、平移 `preview_pan`、滚轮缩放 `preview_scroll_zoom`、快捷键 `preview_shortcuts`、物品悬浮提示 `preview_item_tooltip`。这些操作都依赖自由预览 |
+| 播放器选项 / `player_options.` | 倍速 `speed`、缩放滑条 `zoom_slider`、文本进度面板 `text_progress_panel`、自由预览 `free_preview`、自由预览快捷键 `preview_shortcuts`、在文本面板上方绘制场景字幕 `scene_text_layer` |
 | Timeline Options / `timeline_options.` | 点击任意位置跳转 `click_seek`、拖动定位 `drag_seek`、关键帧吸附 `snap`、拖动提示 `drag_hint`。拖动提示依赖拖动定位 |
-| Core Options / `core_options.` | 镜头朝向修复 `camera_facing`、半透明区段绘制顺序 `translucent_sections` |
+| 修复 | 场景深度修复 `player_options.depth_fix`、镜头朝向 `core_options.camera_facing`、半透明区段绘制顺序 `core_options.translucent_sections` |
+
+旋转、平移、滚轮缩放和物品悬浮提示随自由预览启用。Ponderer 的 Lib 功能开关页在「修复」分组中显示三项修复，在页尾显示启动模块。
 
 - AUTO：只有宿主/内容申请，或其他已申请能力依赖它时才安装。
 - ON：主动申请该组及依赖。

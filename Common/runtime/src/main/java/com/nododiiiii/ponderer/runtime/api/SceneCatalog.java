@@ -4,10 +4,13 @@ import com.nododiiiii.ponderer.scene.DslScene;
 import com.nododiiiii.ponderer.scene.SceneCodec;
 import com.nododiiiii.ponderer.runtime.api.PonderIdIndex.SceneKeyEntry;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -39,6 +42,19 @@ public final class SceneCatalog {
     }
 
     List<DslScene> documents() { return scenes; }
+
+    public boolean hasTagBindings() {
+        return scenes.stream().anyMatch(SceneItemBindings::hasTagBindings);
+    }
+
+    /** Match live item tags and NBT in catalog order, without exporting scene documents. */
+    public List<String> sceneKeysFor(ItemStack stack) {
+        Set<String> keys = new LinkedHashSet<>();
+        for (DslScene scene : scenes) {
+            if (scene.id != null && SceneItemBindings.matchesWithNbt(scene, stack)) keys.add(scene.sceneKey());
+        }
+        return new ArrayList<>(keys);
+    }
 
     public List<DslScene> getActiveScenes() {
         return scenes.stream().filter(scene -> SceneVariants.isActive(this, scene)).map(SceneCodec::snapshot).toList();
@@ -107,10 +123,16 @@ public final class SceneCatalog {
      */
     @Nullable
     public DslScene findByKey(String sceneKey) {
+        DslScene found = documentByKey(sceneKey);
+        return found == null ? null : SceneCodec.snapshot(found);
+    }
+
+    @Nullable
+    private DslScene documentByKey(String sceneKey) {
         if (sceneKey == null) return null;
         for (DslScene scene : scenes) {
             if (scene.id == null) continue;
-            if (sceneKey.equals(scene.sceneKey())) return SceneCodec.snapshot(scene);
+            if (sceneKey.equals(scene.sceneKey())) return scene;
         }
         return null;
     }
@@ -146,6 +168,16 @@ public final class SceneCatalog {
      */
     @Nullable
     public SceneMatch findBySceneId(ResourceLocation ponderSceneId, int occurrenceIndex) {
+        SceneMatch match = matchDocument(ponderSceneId, occurrenceIndex);
+        return match == null ? null : new SceneMatch(SceneCodec.snapshot(match.scene()), match.sceneIndex());
+    }
+
+    public boolean containsSceneId(ResourceLocation ponderSceneId) {
+        return matchDocument(ponderSceneId, -1) != null;
+    }
+
+    @Nullable
+    private SceneMatch matchDocument(ResourceLocation ponderSceneId, int occurrenceIndex) {
         if (ponderSceneId == null) return null;
 
         String fullId = ponderSceneId.toString();
@@ -159,7 +191,7 @@ public final class SceneCatalog {
             } else {
                 entry = entries.get(0);
             }
-            DslScene found = findByKey(entry.sceneKey());
+            DslScene found = documentByKey(entry.sceneKey());
             if (found != null && SceneVariants.isActive(this, found)) {
                 return new SceneMatch(found, entry.sceneIndex());
             }
@@ -184,7 +216,7 @@ public final class SceneCatalog {
             if (sceneId == null) continue;
 
             if (sceneId.equals(ponderSceneId)) {
-                return new SceneMatch(SceneCodec.snapshot(scene), 0);
+                return new SceneMatch(scene, 0);
             }
         }
 
@@ -205,7 +237,7 @@ public final class SceneCatalog {
                 if (sceneId == null) continue;
 
                 if (sceneId.equals(baseId)) {
-                    return new SceneMatch(SceneCodec.snapshot(scene), Math.max(0, sceneIndex));
+                    return new SceneMatch(scene, Math.max(0, sceneIndex));
                 }
             }
         }
@@ -228,7 +260,7 @@ public final class SceneCatalog {
             // Try numeric index first (e.g. "_1", "_2")
             try {
                 int idx = Integer.parseInt(suffix) - 1;
-                return new SceneMatch(SceneCodec.snapshot(scene), Math.max(0, idx));
+                return new SceneMatch(scene, Math.max(0, idx));
             } catch (NumberFormatException ignored) {}
 
             // Try matching against named scene IDs (e.g. "_structure", "_entity_text")
@@ -236,7 +268,7 @@ public final class SceneCatalog {
                 for (int i = 0; i < scene.scenes.size(); i++) {
                     DslScene.SceneSegment sc = scene.scenes.get(i);
                     if (sc.id != null && suffix.equals(sc.id)) {
-                        return new SceneMatch(SceneCodec.snapshot(scene), i);
+                        return new SceneMatch(scene, i);
                     }
                 }
                 // Also try suffix matching for scene ids containing underscores
@@ -244,13 +276,13 @@ public final class SceneCatalog {
                 for (int i = 0; i < scene.scenes.size(); i++) {
                     DslScene.SceneSegment sc = scene.scenes.get(i);
                     if (sc.id != null && suffix.endsWith(sc.id)) {
-                        return new SceneMatch(SceneCodec.snapshot(scene), i);
+                        return new SceneMatch(scene, i);
                     }
                 }
             }
 
             // Fallback: scene 0
-            return new SceneMatch(SceneCodec.snapshot(scene), 0);
+            return new SceneMatch(scene, 0);
         }
 
         return null;

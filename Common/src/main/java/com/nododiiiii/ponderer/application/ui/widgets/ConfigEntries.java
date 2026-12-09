@@ -32,19 +32,19 @@ public final class ConfigEntries {
         return screen -> requireConfigScreen(screen).addDoubleConfigEntry(labelKey, tooltipKey, value);
     }
 
-    public static DeclarativeFormEntry choiceEntry(String labelKey, @Nullable String tooltipKey,
-                                                   ModConfigSpec.ConfigValue<String> value,
+    public static <T> DeclarativeFormEntry choiceEntry(String labelKey, @Nullable String tooltipKey,
+                                                   ModConfigSpec.ConfigValue<T> value,
                                                    int buttonWidth,
                                                    List<String> optionLabelKeys,
-                                                   List<String> optionValues) {
+                                                   List<T> optionValues) {
         return choiceEntry(labelKey, tooltipKey, value, buttonWidth, optionLabelKeys, optionValues, null);
     }
 
-    public static DeclarativeFormEntry choiceEntry(String labelKey, @Nullable String tooltipKey,
-                                                   ModConfigSpec.ConfigValue<String> value,
+    public static <T> DeclarativeFormEntry choiceEntry(String labelKey, @Nullable String tooltipKey,
+                                                   ModConfigSpec.ConfigValue<T> value,
                                                    int buttonWidth,
                                                    List<String> optionLabelKeys,
-                                                   List<String> optionValues,
+                                                   List<T> optionValues,
                                                    @Nullable Runnable onChanged) {
         return screen -> requireConfigScreen(screen)
             .addChoiceConfigEntry(labelKey, tooltipKey, buttonWidth, value, optionLabelKeys, optionValues, onChanged);

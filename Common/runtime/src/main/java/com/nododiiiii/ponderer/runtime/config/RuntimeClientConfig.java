@@ -6,16 +6,21 @@ import com.nododiiiii.ponderer.runtime.api.RuntimeOption;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.function.Function;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
-/** Editable client preferences for the next launch. The Mixin plugin reads the properties file directly. */
+/** Client preferences and a TOML editor for the startup policies read by the Mixin plugin. */
 public final class RuntimeClientConfig {
     private static final System.Logger LOGGER = System.getLogger("PondererLib/Config");
     private static final List<Setting<?>> SETTINGS = new ArrayList<>();
+    private static final Map<RuntimeOption, Setting<Boolean>> OPTIONS = new EnumMap<>(RuntimeOption.class);
+    public static final ModConfigSpec.BooleanValue HIDE_PREVIEW_CONTROLS;
+    private static volatile boolean previewDisabledForSession;
     public static final ModConfigSpec SPEC;
 
     static {
@@ -27,14 +32,64 @@ public final class RuntimeClientConfig {
                 "[@cui:RequiresReload:client]").defineEnum(feature.key(), Policy.AUTO);
             SETTINGS.add(new Setting<>(feature.key(), value, Policy::parse));
         }
-        for (RuntimeOption option : RuntimeOption.values()) {
+        for (RuntimeOption option : RuntimeOption.configurableOptions()) {
             var value = builder.comment(option.description(), "[@cui:RequiresReload:client]").define(option.key(), true);
-            SETTINGS.add(new Setting<>(option.key(), value, RuntimeOption::parse));
+            var setting = new Setting<>(option.key(), value, RuntimeOption::parse);
+            OPTIONS.put(option, setting);
+            SETTINGS.add(setting);
         }
+        HIDE_PREVIEW_CONTROLS = builder.comment(
+                "Hide the pause and options buttons and the zoom slider. Preview shortcuts still work. No restart required.",
+                "隐藏暂停按钮、选项按钮和缩放条。自由预览快捷键仍可使用，无需重启。")
+            .translation("ponderer.ui.preview.config.hide_controls")
+            .define("player_options.hide_preview_controls", false);
         SPEC = builder.build();
     }
 
     private RuntimeClientConfig() {}
+
+    public static boolean previewControlsHidden() {
+        return SPEC.isLoaded() && HIDE_PREVIEW_CONTROLS.getAsBoolean();
+    }
+
+    public static boolean previewDisabledForSession() {
+        return previewDisabledForSession;
+    }
+
+    public static void hidePreviewControls() {
+        boolean previous = HIDE_PREVIEW_CONTROLS.getAsBoolean();
+        HIDE_PREVIEW_CONTROLS.set(true);
+        try {
+            SPEC.save();
+        } catch (RuntimeException error) {
+            HIDE_PREVIEW_CONTROLS.set(previous);
+            throw error;
+        }
+    }
+
+    /** Commits the startup policy first. Returns false if its TOML mirror could not be saved. */
+    public static boolean disablePreview(Path gameDirectory) {
+        Path path = StartupPolicyFile.path(gameDirectory);
+        var preview = OPTIONS.get(RuntimeOption.FREE_PREVIEW);
+        var slider = OPTIONS.get(RuntimeOption.ZOOM_SLIDER);
+        synchronized (RuntimeClientConfig.class) {
+            if (!SPEC.isLoaded()) throw new IllegalStateException("Client config is not loaded");
+            StartupPolicyFile.update(path, Map.of(preview.key, "false", slider.key, "false"));
+            preview.value.set(false);
+            slider.value.set(false);
+            preview.remember();
+            slider.remember();
+            previewDisabledForSession = true;
+        }
+        // Both loaders can fire the reload callback synchronously from save().
+        try {
+            SPEC.save();
+            return true;
+        } catch (RuntimeException error) {
+            LOGGER.log(System.Logger.Level.ERROR, "Cannot save the client config after updating " + path, error);
+            return false;
+        }
+    }
 
     public static synchronized void onLoad(Path gameDirectory) {
         Path path = StartupPolicyFile.path(gameDirectory);

@@ -1,13 +1,18 @@
 package com.nododiiiii.ponderer.application.ui.widgets;
 
+import com.nododiiiii.ponderer.support.ui.UIText;
 import net.createmod.catnip.config.ui.ConfigHelper;
 import net.createmod.catnip.config.ui.ConfigScreen;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 import javax.annotation.Nullable;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
 
 public abstract class AbstractDeclarativeConfigListScreen extends AbstractDeclarativeFormScreen {
+
+    private static final System.Logger LOGGER = System.getLogger(AbstractDeclarativeConfigListScreen.class.getName());
 
     public enum ConfigScope {
         CLIENT,
@@ -48,14 +53,31 @@ public abstract class AbstractDeclarativeConfigListScreen extends AbstractDeclar
     @Override
     protected boolean saveEdits() {
         var values = spec.getValues();
-        ConfigHelper.changes.forEach((path, change) -> {
-            ModConfigSpec.ConfigValue<Object> configValue = values.get(path);
-            Object newValue = ConfigHelper.getValue(path, configValue);
-            configValue.set(newValue);
-            configValue.save();
-        });
-        spec.save();
+        var previousValues = new LinkedHashMap<ModConfigSpec.ConfigValue<Object>, Object>();
+        try {
+            for (String path : ConfigHelper.changes.keySet()) {
+                ModConfigSpec.ConfigValue<Object> value = values.get(path);
+                previousValues.put(value, value.get());
+                value.set(ConfigHelper.getValue(path, value));
+            }
+            spec.save();
+        } catch (RuntimeException error) {
+            previousValues.forEach(ModConfigSpec.ConfigValue::set);
+            LOGGER.log(System.Logger.Level.ERROR, "Could not save config for " + modId, error);
+            setErrorMessage(UIText.of("ponderer.ui.mod_config.save_failed"));
+            return false;
+        }
+
+        // A reload listener can restore the old values when it cannot persist the change.
+        for (String path : ConfigHelper.changes.keySet()) {
+            ModConfigSpec.ConfigValue<Object> value = values.get(path);
+            if (!Objects.equals(value.get(), ConfigHelper.getValue(path, value))) {
+                setErrorMessage(UIText.of("ponderer.ui.mod_config.save_failed"));
+                return false;
+            }
+        }
         ConfigHelper.changes.clear();
+        clearStatusMessages();
         rebuildListPreservingScroll();
         return true;
     }
@@ -90,17 +112,17 @@ public abstract class AbstractDeclarativeConfigListScreen extends AbstractDeclar
         appendEntry(new LocalizedDoubleConfigEntry(labelKey, tooltipKey, value, specOf(value)));
     }
 
-    protected final void addChoiceConfigEntry(String labelKey, @Nullable String tooltipKey, int buttonWidth,
-                                               ModConfigSpec.ConfigValue<String> value,
-                                               List<String> optionLabelKeys, List<String> optionValues) {
+    protected final <T> void addChoiceConfigEntry(String labelKey, @Nullable String tooltipKey, int buttonWidth,
+                                               ModConfigSpec.ConfigValue<T> value,
+                                               List<String> optionLabelKeys, List<T> optionValues) {
         addChoiceConfigEntry(labelKey, tooltipKey, buttonWidth, value, optionLabelKeys, optionValues, null);
     }
 
-    protected final void addChoiceConfigEntry(String labelKey, @Nullable String tooltipKey, int buttonWidth,
-                                              ModConfigSpec.ConfigValue<String> value,
-                                               List<String> optionLabelKeys, List<String> optionValues,
+    protected final <T> void addChoiceConfigEntry(String labelKey, @Nullable String tooltipKey, int buttonWidth,
+                                              ModConfigSpec.ConfigValue<T> value,
+                                              List<String> optionLabelKeys, List<T> optionValues,
                                                @Nullable Runnable onChanged) {
-        appendEntry(new LocalizedChoiceConfigEntry(
+        appendEntry(new LocalizedChoiceConfigEntry<>(
             labelKey, tooltipKey, buttonWidth, value, specOf(value), optionLabelKeys, optionValues, onChanged));
     }
 
