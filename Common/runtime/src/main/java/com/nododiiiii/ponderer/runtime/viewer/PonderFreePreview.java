@@ -2,10 +2,8 @@ package com.nododiiiii.ponderer.runtime.viewer;
 
 import com.nododiiiii.ponderer.runtime.api.PlaybackInputLocks;
 import com.nododiiiii.ponderer.runtime.api.RuntimeOption;
-import com.nododiiiii.ponderer.runtime.config.RuntimeClientConfig;
 import com.nododiiiii.ponderer.runtime.mixin.PonderUIAccessor;
 import com.nododiiiii.ponderer.runtime.ui.RuntimeDialogScreen;
-import net.createmod.catnip.gui.element.RenderElement;
 import net.createmod.ponder.enums.PonderGuiTextures;
 import net.createmod.ponder.foundation.PonderScene;
 import net.createmod.ponder.foundation.ui.PonderButton;
@@ -26,6 +24,9 @@ import javax.annotation.Nullable;
 /** Temporary camera controls; the scripted camera and its animation chasers stay untouched. */
 public final class PonderFreePreview {
     private static final int BUTTON_GAP = 4;
+    // Catnip draws the 20px exit button with a 4px border on each side.
+    private static final int EXIT_BUTTON_OUTER_SIZE = 28;
+
     private final PonderUI ui;
     private PonderSpeedButton button;
     private PonderSpeedButton optionsButton;
@@ -59,18 +60,22 @@ public final class PonderFreePreview {
         optionsButton = new PonderSpeedButton(ui.width - PonderTextListWidget.OUTER_RIGHT_PADDING - side,
             button.getY(), side, CommonComponents.EMPTY, tooltip, open);
         PonderGuiTextures icon = PonderGuiTextures.ICON_DISABLE;
-        optionsButton.showingElement(RenderElement.of(icon)
-            .at((side - icon.getWidth()) / 2f, (side - icon.getHeight()) / 2f));
+        float scale = (float) side / EXIT_BUTTON_OUTER_SIZE;
+        optionsButton.showing((graphics, x, y) -> {
+            var pose = graphics.pose();
+            pose.pushPose();
+            pose.translate(x + (side - icon.getWidth() * scale) / 2,
+                y + (side - icon.getHeight() * scale) / 2, 0);
+            pose.scale(scale, scale, 1);
+            icon.render(graphics, 0, 0);
+            pose.popPose();
+        });
         return optionsButton;
     }
 
     public void clearButtons() {
         button = null;
         optionsButton = null;
-    }
-
-    public static boolean enabled() {
-        return !RuntimeClientConfig.previewDisabledForSession() && RuntimeOption.FREE_PREVIEW.enabled();
     }
 
     @Nullable
@@ -92,7 +97,7 @@ public final class PonderFreePreview {
 
     private final class PreviewButton extends PonderSpeedButton {
         private PreviewButton(int x, int y, int width, Component label) {
-            super(x, y, width, label, RuntimeOption.PREVIEW_SHORTCUTS.enabled()
+            super(x, y, width, label, PonderUiFeaturesAccess.optionEnabled(ui, RuntimeOption.PREVIEW_SHORTCUTS)
                     ? Component.translatable("ponderer.ui.preview.shortcut") : label,
                 PonderFreePreview.this::toggle);
         }
@@ -130,7 +135,8 @@ public final class PonderFreePreview {
     }
 
     private boolean canToggle() {
-        return PonderUiFeaturesAccess.enhanced(ui) && enabled() && !PlaybackInputLocks.isLocked();
+        return PonderUiFeaturesAccess.enhanced(ui) && PonderUiFeaturesAccess.optionEnabled(ui, RuntimeOption.FREE_PREVIEW)
+            && !PlaybackInputLocks.isLocked();
     }
 
     public void toggle() {
@@ -279,18 +285,18 @@ public final class PonderFreePreview {
         optionsButton.fade().startWithValue(fade);
         button.render(graphics, mouseX, mouseY, partialTicks);
         optionsButton.render(graphics, mouseX, mouseY, partialTicks);
+    }
 
-        if (!button.visible) return;
+    public void renderButtonTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (button == null || !button.visible) return;
         boolean overOptions = optionsButton.isVisible() && optionsButton.isMouseOver(mouseX, mouseY);
         boolean overPause = button.isVisible() && button.isMouseOver(mouseX, mouseY);
         if (!overOptions && !overPause) return;
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, PonderRuntimeZLayers.UNDERLAY_TOOLTIP_OFFSET);
         String action = isActive() ? "ponderer.ui.preview.resume" : "ponderer.ui.preview.pause";
-        String title = RuntimeOption.PREVIEW_SHORTCUTS.enabled() ? "ponderer.ui.preview.shortcut" : action;
-        List<Component> lines = overOptions ? List.of(optionsButton.getMessage()) : controlsTooltip(title, textVisible, true);
+        boolean shortcuts = PonderUiFeaturesAccess.optionEnabled(ui, RuntimeOption.PREVIEW_SHORTCUTS);
+        String title = shortcuts ? "ponderer.ui.preview.shortcut" : action;
+        List<Component> lines = overOptions ? List.of(optionsButton.getMessage()) : controlsTooltip(title, textVisible, shortcuts);
         graphics.renderComponentTooltip(ui.getFontRenderer(), lines, mouseX, mouseY);
-        graphics.pose().popPose();
     }
 
     public static List<Component> controlsTooltip(boolean textVisible) {
@@ -299,16 +305,16 @@ public final class PonderFreePreview {
 
     /** Embedded editors provide their own controls independently of the player settings. */
     public static List<Component> controlsTooltip(String titleKey, boolean textVisible) {
-        return controlsTooltip(titleKey, textVisible, false);
+        return controlsTooltip(titleKey, textVisible, true);
     }
 
-    private static List<Component> controlsTooltip(String titleKey, boolean textVisible, boolean playerControls) {
+    private static List<Component> controlsTooltip(String titleKey, boolean textVisible, boolean showTextShortcut) {
         var lines = new ArrayList<Component>();
         lines.add(Component.translatable(titleKey).withStyle(ChatFormatting.WHITE));
         lines.add(Component.translatable("ponderer.ui.preview.rotate").withStyle(ChatFormatting.GRAY));
         lines.add(Component.translatable("ponderer.ui.preview.pan").withStyle(ChatFormatting.GRAY));
         lines.add(Component.translatable("ponderer.ui.preview.zoom").withStyle(ChatFormatting.GRAY));
-        if (!playerControls || RuntimeOption.PREVIEW_SHORTCUTS.enabled())
+        if (showTextShortcut)
             lines.add(Component.translatable(textVisible ? "ponderer.ui.preview.hide_text"
                 : "ponderer.ui.preview.show_text").withStyle(ChatFormatting.GRAY));
         return lines;

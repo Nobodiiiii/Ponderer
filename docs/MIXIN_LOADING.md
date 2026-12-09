@@ -19,11 +19,11 @@ features=core,view,interfaces
 
 ## 策略和依赖
 
-思索界面左下角的齿轮在完整 Ponderer 中打开 V 菜单，仅安装 Lib 时打开 Catnip 的 Ponderer Lib 配置。也可以在 Catnip 的其他模组列表中搜索 `pondererlib`，打开 **Ponderer Lib → Client Config** 编辑启动模块和功能子项。每次启动时，Lib 将启动文件里保存的设置载入标准客户端配置 `config/pondererlib-client.toml`。模块开关缺省为 `AUTO`。在界面中确认保存后，Lib 把改动的开关写回启动文件，下次启动游戏时生效。
+思索界面左下角的齿轮在完整 Ponderer 中打开 V 菜单，仅安装 Lib 时打开 Catnip 的 Ponderer Lib 配置。也可以在 Catnip 的其他模组列表中搜索 `pondererlib`，打开 **Ponderer Lib → Client Config** 编辑启动模块和功能子项。每次启动时，Lib 将启动文件里保存的设置载入标准客户端配置 `config/pondererlib-client.toml`。模块开关缺省为 `AUTO`。在界面中确认保存后，Lib 把改动写回启动文件。播放器和时间线选项在下次打开思索时生效，修复项和启动模块在下次启动游戏时生效。
 
 也可以直接编辑游戏目录下的 `config/pondererlib.properties`，或用 `-Dpondererlib.config=<文件>` 指定路径。`-Dpondererlib.<能力>=OFF` 可以覆盖对应开关。`features=core,view` 或 `-Dpondererlib.features=core,view` 可以补充启动需求。
 
-功能子项默认均为 `true`，只在所属模块启用时生效。例如，在启动文件里写入以下两行，可以关闭倍速和进度条拖动，保留点击跳转和自由预览。Catnip 中对应 **Player Options → Speed** 和 **Timeline Options → Drag Seek**。保存后重启游戏。
+功能子项默认均为 `true`，只在所属模块启用时生效。例如，在启动文件里写入以下两行，可以关闭倍速和进度条拖动，保留点击跳转和自由预览。直接编辑启动文件的改动在启动时读取。在 Catnip 中，保存 **Player Options → Speed** 和 **Timeline Options → Drag Seek** 后重新打开思索即可应用。
 
 ```properties
 player_options.speed=false

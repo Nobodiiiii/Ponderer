@@ -52,8 +52,32 @@ public class PonderZoomSlider extends AbstractSliderButton {
     }
 
     public int getPreviewButtonY() {
-        return getY() + getHeight() / 2 + 5
-            + PonderSmallHint.getRowHeight(ponder);
+        return barY() + 5 + PonderSmallHint.getRowHeight(ponder);
+    }
+
+    private int barY() {
+        return getY() + getHeight() / 2;
+    }
+
+    private float fillWidth() {
+        return (float) ((width - 8) * value);
+    }
+
+    private int labelX(int labelWidth) {
+        return getX() + 2 - LABEL_GAP - labelWidth;
+    }
+
+    private int labelY(int lineHeight) {
+        return barY() - (lineHeight - 1) / 2;
+    }
+
+    private boolean isSliderOrLabelHovered(int mouseX, int mouseY) {
+        if (isHovered()) return true;
+        var font = ponder.getFontRenderer();
+        int labelWidth = font.width(label);
+        int x = labelX(labelWidth);
+        int y = labelY(font.lineHeight);
+        return mouseX >= x && mouseX < x + labelWidth && mouseY >= y && mouseY < y + font.lineHeight;
     }
 
     public void refreshValue() {
@@ -91,16 +115,10 @@ public class PonderZoomSlider extends AbstractSliderButton {
     @Override
     public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTicks) {
         int barX = getX() + 6;
-        int barY = getY() + getHeight() / 2;
+        int barY = barY();
         int barWidth = width - 12;
         var font = ponder.getFontRenderer();
-        int labelWidth = font.width(label);
-        int labelX = barX - 4 - LABEL_GAP - labelWidth;
-        int labelY = barY - (font.lineHeight - 1) / 2;
-        boolean labelHovered = mouseX >= labelX && mouseX < labelX + labelWidth
-            && mouseY >= labelY && mouseY < labelY + font.lineHeight;
-        boolean hovered = isHovered() || labelHovered;
-        boolean highlighted = hovered || isFocused();
+        boolean highlighted = isSliderOrLabelHovered(mouseX, mouseY) || isFocused();
         new BoxElement().withBackground(PonderUI.BACKGROUND_FLAT)
             .gradientBorder(highlighted ? PonderUI.COLOR_HOVER : PonderUI.COLOR_IDLE)
             .withBorderOffset(-2)
@@ -108,7 +126,7 @@ public class PonderZoomSlider extends AbstractSliderButton {
 
         graphics.pose().pushPose();
         graphics.pose().translate(barX - 2, barY - 2, 10);
-        float fill = (float) ((barWidth + 4) * value);
+        float fill = fillWidth();
         var colors = PonderProgressBar.BAR_COLORS;
         var handle = highlighted ? PonderUI.COLOR_HOVER : PonderUI.COLOR_IDLE;
         UIRenderHelper.drawGradientRect(graphics.pose().last().pose(), 0, 0, 1, fill, 3,
@@ -124,20 +142,22 @@ public class PonderZoomSlider extends AbstractSliderButton {
 
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, LABEL_LAYER);
-        graphics.drawString(font, label, labelX, labelY, 0xFFFFFFFF, false);
+        graphics.drawString(font, label, labelX(font.width(label)), labelY(font.lineHeight), 0xFFFFFFFF, false);
         graphics.pose().popPose();
+    }
 
-        if (hovered) {
-            float hintTop = barY + 5;
-            float hintBottom = getPreviewButtonY();
-            float barCenterY = barY + 0.5f;
-            int hintCenterX = barX + barWidth / 2;
-            int multiplierCenterX = Math.round(barX - 2 + fill);
-            int hintColor = UIRenderHelper.COLOR_TEXT_DARKER.getFirst().getRGB();
-            PonderSmallHint.render(graphics, multiplier,
-                multiplierCenterX, 2 * barCenterY - hintBottom, 2 * barCenterY - hintTop, LABEL_LAYER, hintColor);
-            PonderSmallHint.render(graphics, Component.translatable("ponderer.ui.zoom.hint"),
-                hintCenterX, hintTop, hintBottom, LABEL_LAYER, hintColor);
-        }
+    public void renderHoverHints(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (!visible || !isSliderOrLabelHovered(mouseX, mouseY)) return;
+        int barY = barY();
+        float hintTop = barY + 5;
+        float hintBottom = getPreviewButtonY();
+        float barCenterY = barY + 0.5f;
+        int hintCenterX = getX() + width / 2;
+        int multiplierCenterX = Math.round(getX() + 4 + fillWidth());
+        int hintColor = UIRenderHelper.COLOR_TEXT_DARKER.getFirst().getRGB();
+        PonderSmallHint.render(graphics, multiplier,
+            multiplierCenterX, 2 * barCenterY - hintBottom, 2 * barCenterY - hintTop, hintColor);
+        PonderSmallHint.render(graphics, Component.translatable("ponderer.ui.zoom.hint"),
+            hintCenterX, hintTop, hintBottom, hintColor);
     }
 }

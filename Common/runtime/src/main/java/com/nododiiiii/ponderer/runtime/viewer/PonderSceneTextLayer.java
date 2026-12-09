@@ -1,6 +1,7 @@
 package com.nododiiiii.ponderer.runtime.viewer;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.nododiiiii.ponderer.runtime.api.RuntimeOption;
 import com.nododiiiii.ponderer.runtime.mixin.PonderUIAccessor;
 import net.createmod.ponder.api.element.PonderOverlayElement;
 import net.createmod.ponder.foundation.PonderScene;
@@ -21,9 +22,10 @@ public final class PonderSceneTextLayer {
     private PonderSceneTextLayer() {}
 
     public static void beforeRender(Screen screen) {
-        if (!PonderUiFeaturesAccess.enhanced(screen)) return ;
+        if (!(screen instanceof PonderUI ui) || !PonderUiFeaturesAccess.enhanced(ui)
+            || !PonderUiFeaturesAccess.optionEnabled(ui, RuntimeOption.SCENE_TEXT_LAYER)
+            || !PonderUiFeaturesAccess.optionEnabled(ui, RuntimeOption.TEXT_PROGRESS_PANEL)) return;
         cancelPending();
-        if (!(screen instanceof PonderUI ui)) return;
         boolean panelShown = screen.children().stream().anyMatch(child ->
             child instanceof PonderTextListWidget panel && panel.hasVisibleEntries());
         if (!panelShown) return;

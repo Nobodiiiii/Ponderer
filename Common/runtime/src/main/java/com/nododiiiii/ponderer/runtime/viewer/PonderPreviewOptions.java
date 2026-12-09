@@ -9,6 +9,7 @@ import net.minecraft.network.chat.Component;
 
 import javax.annotation.Nullable;
 import java.util.List;
+import java.util.function.Consumer;
 
 public final class PonderPreviewOptions {
     private static final System.Logger LOGGER = System.getLogger("PondererLib/Config");
@@ -17,7 +18,7 @@ public final class PonderPreviewOptions {
 
     private PonderPreviewOptions() {}
 
-    public static void open(PonderUI source, Runnable refreshControls) {
+    public static void open(PonderUI source, Consumer<Boolean> refreshControls) {
         new RuntimeDialogScreen(source,
             List.of(text("title")),
             List.of(text("explain_hide"), text("explain_disable"), Component.empty(), textWithMenuKey("settings")),
@@ -28,14 +29,16 @@ public final class PonderPreviewOptions {
             )).open();
     }
 
-    private static void apply(RuntimeDialogScreen dialog, Runnable refreshControls, boolean disable) {
+    private static void apply(RuntimeDialogScreen dialog, Consumer<Boolean> refreshControls, boolean disable) {
         Minecraft client = Minecraft.getInstance();
         String result = disable ? "disabled" : "hidden";
         Component details;
+        boolean disabled = false;
         try {
             if (disable) {
                 details = RuntimeClientConfig.disablePreview(client.gameDirectory.toPath())
                     ? textWithMenuKey("disabled_hint") : text("mirror_failed");
+                disabled = true;
             } else {
                 RuntimeClientConfig.hidePreviewControls();
                 details = textWithMenuKey("restore_hint");
@@ -46,7 +49,7 @@ public final class PonderPreviewOptions {
             details = textWithMenuKey("restore_hint");
         }
         dialog.closeToSource();
-        refreshControls.run();
+        refreshControls.accept(disabled);
         client.getToasts().addToast(SystemToast.multiline(client, TOAST_ID, text(result), details));
     }
 

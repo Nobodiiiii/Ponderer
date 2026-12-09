@@ -1,8 +1,10 @@
 package com.nododiiiii.ponderer.runtime.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.nododiiiii.ponderer.runtime.api.RuntimeOption;
 import com.nododiiiii.ponderer.runtime.render.PonderInterpolationSnapshot;
 import com.nododiiiii.ponderer.runtime.viewer.PonderFreePreview;
+import com.nododiiiii.ponderer.runtime.viewer.PonderUiFeaturesAccess;
 import com.nododiiiii.ponderer.runtime.viewer.PonderUiPreviewAccess;
 import net.createmod.ponder.api.element.WorldSectionElement;
 import net.createmod.ponder.foundation.element.WorldSectionElementImpl;
@@ -17,7 +19,9 @@ public class WorldSectionInterpolationMixin {
     @ModifyExpressionValue(method = "reverseTransformVec", at = @At(value = "INVOKE",
         target = "Lnet/createmod/catnip/animation/AnimationTickHolder;getPartialTicks()F", remap = false))
     private float ponderer$freezePreviewPicking(float original) {
-        if (PonderFreePreview.enabled() && PonderFreePreview.currentPonderUi() instanceof PonderUiPreviewAccess access) {
+        var ui = PonderFreePreview.currentPonderUi();
+        if (ui instanceof PonderUiPreviewAccess access && PonderUiFeaturesAccess.enhanced(ui)
+            && PonderUiFeaturesAccess.optionEnabled(ui, RuntimeOption.FREE_PREVIEW)) {
             var preview = access.ponderer$getFreePreview();
             if (preview.isActive()) {
                 return preview.partialTicks();

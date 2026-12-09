@@ -59,8 +59,19 @@ public enum RuntimeOption {
 
     public String key() { return key; }
     public String description() { return description; }
+    public boolean requiresRestart() {
+        return switch (this) {
+            case PLAYER_DEPTH_FIX, CAMERA_FACING, TRANSLUCENT_SECTIONS -> true;
+            default -> false;
+        };
+    }
+
     public boolean enabled() {
-        return RuntimeFeatures.enabled(CONFIGURABLE_OPTIONS.contains(this) ? this : prerequisite);
+        return enabledIn(RuntimeFeatures.enabledOptions());
+    }
+
+    public boolean enabledIn(Set<RuntimeOption> options) {
+        return options.contains(CONFIGURABLE_OPTIONS.contains(this) ? this : prerequisite);
     }
 
     public static Set<RuntimeOption> configurableOptions() { return CONFIGURABLE_OPTIONS; }
@@ -73,9 +84,14 @@ public enum RuntimeOption {
         };
     }
 
-    static Set<RuntimeOption> resolve(Properties config, Set<RuntimeFeature> enabledFeatures) {
+    static Set<RuntimeOption> resolve(Properties config, Set<RuntimeFeature> enabledFeatures,
+                                      Set<RuntimeOption> previousOptions) {
         var enabled = EnumSet.noneOf(RuntimeOption.class);
         for (RuntimeOption option : configurableOptions()) {
+            if (previousOptions != null && option.requiresRestart()) {
+                if (previousOptions.contains(option)) enabled.add(option);
+                continue;
+            }
             String raw = System.getProperty("pondererlib." + option.key, config.getProperty(option.key, "true"));
             // An enum prerequisite is declared before the options that reference it.
             try {
@@ -87,6 +103,6 @@ public enum RuntimeOption {
                 throw new IllegalArgumentException("Invalid pondererlib " + option.key + ": " + raw, error);
             }
         }
-        return Set.copyOf(enabled);
+        return Collections.unmodifiableSet(enabled);
     }
 }

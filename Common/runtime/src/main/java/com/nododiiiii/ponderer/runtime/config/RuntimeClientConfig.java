@@ -1,6 +1,7 @@
 package com.nododiiiii.ponderer.runtime.config;
 
 import com.nododiiiii.ponderer.runtime.api.RuntimeFeature;
+import com.nododiiiii.ponderer.runtime.api.RuntimeFeatures;
 import com.nododiiiii.ponderer.runtime.api.RuntimeFeatures.Policy;
 import com.nododiiiii.ponderer.runtime.api.RuntimeOption;
 import java.io.UncheckedIOException;
@@ -41,8 +42,8 @@ public final class RuntimeClientConfig {
         }
 
         private static Section forOption(RuntimeOption option) {
+            if (option.requiresRestart()) return FIXES;
             return switch (option) {
-                case PLAYER_DEPTH_FIX, CAMERA_FACING, TRANSLUCENT_SECTIONS -> FIXES;
                 case TIMELINE_CLICK_SEEK, TIMELINE_DRAG_SEEK, TIMELINE_SNAP, TIMELINE_DRAG_HINT -> TIMELINE_OPTIONS;
                 default -> PLAYER_OPTIONS;
             };
@@ -54,7 +55,6 @@ public final class RuntimeClientConfig {
     private static final Map<RuntimeOption, Setting<Boolean>> OPTIONS = new EnumMap<>(RuntimeOption.class);
     public static final ModConfigSpec.BooleanValue HIDE_PREVIEW_CONTROLS;
     public static final ModConfigSpec.BooleanValue DEFAULT_TEXT_PROGRESS;
-    private static volatile boolean previewDisabledForSession;
     public static final ModConfigSpec SPEC;
 
     static {
@@ -98,7 +98,12 @@ public final class RuntimeClientConfig {
             // Startup files and JVM overrides continue to use RuntimeOption.key().
             String key = option.key();
             String name = key.substring(key.indexOf('.') + 1);
-            var value = builder.comment(option.description(), "[@cui:RequiresReload:client]").define(name, true);
+            if (option.requiresRestart()) {
+                builder.comment(option.description(), "[@cui:RequiresReload:client]");
+            } else {
+                builder.comment(option.description(), "Applies when you reopen Ponder. 重新打开思索后生效。");
+            }
+            var value = builder.define(name, true);
             var setting = new Setting<>(key, value, RuntimeOption::parse);
             OPTIONS.put(option, setting);
             SETTINGS.add(setting);
@@ -133,10 +138,6 @@ public final class RuntimeClientConfig {
         }
     }
 
-    public static boolean previewDisabledForSession() {
-        return previewDisabledForSession;
-    }
-
     public static void hidePreviewControls() {
         boolean previous = HIDE_PREVIEW_CONTROLS.getAsBoolean();
         HIDE_PREVIEW_CONTROLS.set(true);
@@ -160,7 +161,7 @@ public final class RuntimeClientConfig {
             slider.value.set(false);
             preview.remember();
             slider.remember();
-            previewDisabledForSession = true;
+            publishOptions();
         }
         // Both loaders can fire the reload callback synchronously from save().
         try {
@@ -177,6 +178,7 @@ public final class RuntimeClientConfig {
         Properties properties = StartupPolicyFile.read(path);
         boolean needsSave = false;
         for (Setting<?> setting : SETTINGS) needsSave |= setting.load(properties, path);
+        publishOptions();
         // Saving issues a synchronous reload notification. Record all imported values first.
         if (needsSave) SPEC.save();
     }
@@ -191,11 +193,20 @@ public final class RuntimeClientConfig {
         try {
             StartupPolicyFile.update(path, changes);
             changed.forEach(Setting::remember);
+            publishOptions();
         } catch (UncheckedIOException error) {
             LOGGER.log(System.Logger.Level.ERROR, "Cannot save startup policies to " + path, error);
             changed.forEach(Setting::restore);
             SPEC.save();
         }
+    }
+
+    private static void publishOptions() {
+        var properties = new Properties();
+        for (var setting : OPTIONS.values()) {
+            properties.setProperty(setting.key, setting.saved.toString());
+        }
+        RuntimeFeatures.reloadOptions(properties);
     }
 
     private static final class Setting<T> {

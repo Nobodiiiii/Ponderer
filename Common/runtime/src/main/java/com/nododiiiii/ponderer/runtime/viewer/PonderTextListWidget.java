@@ -155,8 +155,8 @@ public class PonderTextListWidget extends AbstractWidget {
 
         graphics.fill(x + 3, y + HEADER_HEIGHT, x + w - 3, y + HEADER_HEIGHT + 1, HEADER_RULE);
 
-        int listTop = y + HEADER_HEIGHT + 4;
-        int listBottom = y + h - 4;
+        int listTop = listTop();
+        int listBottom = listBottom();
         int visibleRows = Math.max(0, (listBottom - listTop) / ROW_HEIGHT);
         int maxScroll = Math.max(0, entries.size() - visibleRows);
         scrollOffset = Math.min(scrollOffset, maxScroll);
@@ -205,12 +205,16 @@ public class PonderTextListWidget extends AbstractWidget {
             graphics.fill(barX, trackTop, barX + 2, trackBottom, SCROLL_TRACK);
             graphics.fill(barX, thumbY, barX + 2, thumbY + thumbH, SCROLL_THUMB);
         }
-        TextIndexStore.Entry hoveredEntry = entryAt(mouseX, mouseY, entries, listTop, listBottom, visibleRows);
-        if (hoveredEntry != null) {
-            graphics.pose().translate(0, 0, PonderRuntimeZLayers.UNDERLAY_TOOLTIP_OFFSET);
-            graphics.renderTooltip(font, Component.literal(previewLabel(hoveredEntry)), mouseX, mouseY);
-        }
         graphics.pose().popPose();
+    }
+
+    public void renderRowTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (!shouldShow()) return;
+        TextIndexStore.Entry hoveredEntry = entryAt(mouseX, mouseY);
+        if (hoveredEntry != null) {
+            graphics.renderTooltip(Minecraft.getInstance().font,
+                Component.literal(previewLabel(hoveredEntry)), mouseX, mouseY);
+        }
     }
 
     private void renderSpeechBox(GuiGraphics graphics, int x, int y, int w, int h) {
@@ -256,15 +260,25 @@ public class PonderTextListWidget extends AbstractWidget {
         return (p == null || p.isEmpty()) ? "(empty)" : p;
     }
 
-    private TextIndexStore.Entry entryAt(int mouseX, int mouseY, List<TextIndexStore.Entry> entries,
-                                          int listTop, int listBottom, int visibleRows) {
+    private int listTop() {
+        return getY() + BORDER_SIZE + HEADER_HEIGHT + 4;
+    }
+
+    private int listBottom() {
+        return getY() + getHeight() - BORDER_SIZE - 4;
+    }
+
+    private TextIndexStore.Entry entryAt(int mouseX, int mouseY) {
         int x = getX() + BORDER_SIZE;
         int w = getWidth() - 2 * BORDER_SIZE;
         if (mouseX < x + 3 || mouseX >= x + w - CONTENT_RIGHT_PAD) return null;
+        int listTop = listTop();
+        int listBottom = listBottom();
         if (mouseY < listTop || mouseY >= listBottom) return null;
         int row = (mouseY - listTop) / ROW_HEIGHT;
-        if (row < 0 || row >= visibleRows) return null;
+        if (row >= (listBottom - listTop) / ROW_HEIGHT) return null;
         int index = row + scrollOffset;
+        List<TextIndexStore.Entry> entries = currentEntries();
         if (index < 0 || index >= entries.size()) return null;
         return entries.get(index);
     }
@@ -273,15 +287,7 @@ public class PonderTextListWidget extends AbstractWidget {
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (!shouldShow() || button != 0) return false;
         if (!isMouseOver(mouseX, mouseY)) return false;
-        List<TextIndexStore.Entry> entries = currentEntries();
-        if (entries.isEmpty()) return false;
-
-        int y = getY() + BORDER_SIZE;
-        int h = getHeight() - 2 * BORDER_SIZE;
-        int listTop = y + HEADER_HEIGHT + 4;
-        int listBottom = y + h - 4;
-        int visibleRows = Math.max(0, (listBottom - listTop) / ROW_HEIGHT);
-        TextIndexStore.Entry e = entryAt((int) mouseX, (int) mouseY, entries, listTop, listBottom, visibleRows);
+        TextIndexStore.Entry e = entryAt((int) mouseX, (int) mouseY);
         if (e == null) return false;
         ponderUi.seekToTime(e.tick());
         playDownSound(Minecraft.getInstance().getSoundManager());
@@ -295,9 +301,7 @@ public class PonderTextListWidget extends AbstractWidget {
         List<TextIndexStore.Entry> entries = currentEntries();
         if (entries.isEmpty()) return false;
 
-        int listTop = getY() + BORDER_SIZE + HEADER_HEIGHT + 4;
-        int listBottom = getY() + getHeight() - BORDER_SIZE - 4;
-        int visibleRows = Math.max(0, (listBottom - listTop) / ROW_HEIGHT);
+        int visibleRows = Math.max(0, (listBottom() - listTop()) / ROW_HEIGHT);
         int maxScroll = Math.max(0, entries.size() - visibleRows);
         if (maxScroll <= 0) return true;
         scrollOffset = Math.max(0, Math.min(maxScroll, scrollOffset - (int) Math.signum(delta)));

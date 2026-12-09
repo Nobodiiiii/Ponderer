@@ -51,7 +51,11 @@ public abstract class PonderPlaybackMixin extends Screen {
 
     @Inject(method = "init", at = @At("TAIL"))
     private void ponderer$addSpeedButtons(CallbackInfo ci) {
-        if (!PonderUiFeaturesAccess.enhanced(this) || !RuntimeOption.PLAYBACK_SPEED.enabled()) return;
+        if (!PonderUiFeaturesAccess.enhanced(this) || !PonderUiFeaturesAccess.optionEnabled(this, RuntimeOption.PLAYBACK_SPEED)) {
+            ponderer$playbackSpeed = 1;
+            ponderer$previousScene = null;
+            return;
+        }
         int buttonY = left.getY() - 18;
         ponderer$halfSpeed = addRenderableWidget(new PonderSpeedButton(left.getX(), buttonY, "0.5x",
             Component.translatable("ponderer.ui.playback.half"), () -> ponderer$selectSpeed(.5)));
@@ -96,7 +100,8 @@ public abstract class PonderPlaybackMixin extends Screen {
         target = "Lnet/createmod/ponder/foundation/ui/PonderUI;renderSpeechBox(Lnet/minecraft/client/gui/GuiGraphics;IIIIZLnet/createmod/catnip/math/Pointing;Z)V"))
     private void ponderer$writeNextUpBackgroundDepth(GuiGraphics graphics, float partialTicks,
             PonderScene nextScene, CallbackInfo ci) {
-        if (!PonderUiFeaturesAccess.enhanced(this) || !RuntimeOption.PLAYBACK_SPEED.enabled() || !RuntimeOption.PLAYER_DEPTH_FIX.enabled()) return;
+        if (!PonderUiFeaturesAccess.enhanced(this) || !PonderUiFeaturesAccess.optionEnabled(this, RuntimeOption.PLAYBACK_SPEED)
+            || !RuntimeOption.PLAYER_DEPTH_FIX.enabled()) return;
         // Speech-box geometry is immediate; make it write depth before the lower speed buttons render.
         graphics.flush();
         RenderSystem.enableDepthTest();
@@ -104,7 +109,7 @@ public abstract class PonderPlaybackMixin extends Screen {
 
     @Inject(method = "renderHoverTooltips", at = @At("TAIL"))
     private void ponderer$renderPlaybackHints(GuiGraphics graphics, int tooltipColor, CallbackInfo ci) {
-        if (!PonderUiFeaturesAccess.enhanced(this) || !RuntimeOption.PLAYBACK_SPEED.enabled()) return;
+        if (!PonderUiFeaturesAccess.enhanced(this) || !PonderUiFeaturesAccess.optionEnabled(this, RuntimeOption.PLAYBACK_SPEED)) return;
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, 500);
         for (PonderSpeedButton button : new PonderSpeedButton[]{ponderer$halfSpeed, ponderer$normalSpeed, ponderer$doubleSpeed}) {
@@ -119,7 +124,7 @@ public abstract class PonderPlaybackMixin extends Screen {
     @Inject(method = "tick", at = @At("HEAD"))
     private void ponderer$rememberPlaybackTime(CallbackInfo ci) {
         if (!PonderUiFeaturesAccess.enhanced(this)) return;
-        if (RuntimeOption.PLAYBACK_SPEED.enabled() && ponderer$playbackSpeed == 2) {
+        if (ponderer$playbackSpeed == 2) {
             ponderer$previousScene = ((PonderUI) (Object) this).getActiveScene();
             ponderer$previousTime = ponderer$previousScene.getCurrentTime();
         }
@@ -129,7 +134,7 @@ public abstract class PonderPlaybackMixin extends Screen {
     @ModifyExpressionValue(method = "tick", at = @At(value = "INVOKE",
         target = "Lnet/createmod/ponder/foundation/ui/PonderUI;isComfyReadingEnabled()Z", remap = false))
     private boolean ponderer$applyPlaybackInterval(boolean original) {
-        if (!PonderUiFeaturesAccess.enhanced(this) || !RuntimeOption.PLAYBACK_SPEED.enabled()) return original;
+        if (!PonderUiFeaturesAccess.enhanced(this) || !PonderUiFeaturesAccess.optionEnabled(this, RuntimeOption.PLAYBACK_SPEED)) return original;
         // Reuse Ponder's extended-tick interpolation for smooth half-speed playback.
         extendedTickLength = ponderer$playbackSpeed == .5 ? 1 : 0;
         return ponderer$playbackSpeed == 1 && original;
@@ -142,7 +147,7 @@ public abstract class PonderPlaybackMixin extends Screen {
         if (ponderer$isScrubbing()) {
             return;
         }
-        if (RuntimeOption.PLAYBACK_SPEED.enabled() && ponderer$playbackSpeed == 2) {
+        if (ponderer$playbackSpeed == 2) {
             PonderInterpolationSnapshot.tickTwice(scene);
             if (scene == ((PonderUI) (Object) this).getActiveScene()) {
                 PonderUI.ponderTicks++;
@@ -159,7 +164,7 @@ public abstract class PonderPlaybackMixin extends Screen {
             PonderUI.ponderTicks = ponderer$previousPonderTicks;
             return;
         }
-        if (!RuntimeOption.PLAYBACK_SPEED.enabled() || ponderer$playbackSpeed != 2) return;
+        if (ponderer$playbackSpeed != 2) return;
         PonderScene scene = ((PonderUI) (Object) this).getActiveScene();
         if (scene == ponderer$previousScene
             && ponderer$previousTime < scene.getTotalTime() - 1 && scene.getCurrentTime() >= scene.getTotalTime()) {
@@ -171,14 +176,15 @@ public abstract class PonderPlaybackMixin extends Screen {
 
     @Unique
     private boolean ponderer$isScrubbing() {
-        return RuntimeOption.TIMELINE_DRAG_SEEK.enabled() && isDragging() && getFocused() instanceof PonderProgressBar;
+        return isDragging() && getFocused() instanceof PonderProgressBar
+            && PonderUiFeaturesAccess.optionEnabled(this, RuntimeOption.TIMELINE_DRAG_SEEK);
     }
 
     @Inject(method = "getPartialTicks", at = @At("HEAD"), cancellable = true, remap = false)
     private static void ponderer$freezeScrubInterpolation(CallbackInfoReturnable<Float> cir) {
-        if (!RuntimeOption.TIMELINE_DRAG_SEEK.enabled() || !PonderUiFeaturesAccess.enhanced(Minecraft.getInstance().screen)) return;
         if (Minecraft.getInstance().screen instanceof PonderUI ui
-            && ui.isDragging() && ui.getFocused() instanceof PonderProgressBar) {
+            && ui.isDragging() && ui.getFocused() instanceof PonderProgressBar && PonderUiFeaturesAccess.enhanced(ui)
+            && PonderUiFeaturesAccess.optionEnabled(ui, RuntimeOption.TIMELINE_DRAG_SEEK)) {
             cir.setReturnValue(0f);
         }
     }
@@ -186,7 +192,8 @@ public abstract class PonderPlaybackMixin extends Screen {
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         if (!PonderUiFeaturesAccess.enhanced(this)) return super.mouseReleased(mouseX, mouseY, button);
-        if (RuntimeOption.FREE_PREVIEW.enabled() && ((PonderUiPreviewAccess) this).ponderer$getFreePreview().mouseReleased(button)) {
+        if (PonderUiFeaturesAccess.optionEnabled(this, RuntimeOption.FREE_PREVIEW)
+            && ((PonderUiPreviewAccess) this).ponderer$getFreePreview().mouseReleased(button)) {
             return true;
         }
         boolean scrubbing = button == 0 && ponderer$isScrubbing();

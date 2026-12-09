@@ -18,10 +18,8 @@ public class RuntimeMixinPlugin implements IMixinConfigPlugin {
         if (simple.startsWith("Sandbox")) return enabled(RuntimeFeature.INTERFACES);
         return switch (simple) {
             case "PonderUIMixin" -> true;
-            case "PonderPlaybackMixin" -> enabled(RuntimeFeature.PLAYER);
-            case "LerpedFloatInterpolationMixin" -> RuntimeOption.PLAYBACK_SPEED.enabled();
-            case "WorldSectionInterpolationMixin" -> RuntimeOption.PLAYBACK_SPEED.enabled() || RuntimeOption.FREE_PREVIEW.enabled();
-            case "PonderProgressBarMixin" -> RuntimeOption.TIMELINE_CLICK_SEEK.enabled() || RuntimeOption.TIMELINE_DRAG_SEEK.enabled();
+            case "PonderPlaybackMixin", "LerpedFloatInterpolationMixin", "WorldSectionInterpolationMixin" -> enabled(RuntimeFeature.PLAYER);
+            case "PonderProgressBarMixin" -> enabled(RuntimeFeature.TIMELINE);
             case "PonderSceneViewOffsetMixin", "SceneTransformOffsetMixin" -> enabled(RuntimeFeature.VIEW);
             case "PonderSceneTextIndexMixin" -> enabled(RuntimeFeature.TEXT);
             case "PonderUINbtMixin", "PonderUINbtMixinFabric", "PonderSceneRegistryNbtMixin",

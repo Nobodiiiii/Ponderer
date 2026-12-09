@@ -2,6 +2,8 @@ package com.nododiiiii.ponderer.fabric.runtime;
 
 import com.nododiiiii.ponderer.fabric.interfaces.FabricInterfaceEvents;
 import com.nododiiiii.ponderer.fabric.interfaces.FabricInterfacePlatform;
+import com.nododiiiii.ponderer.runtime.api.RuntimeFeature;
+import com.nododiiiii.ponderer.runtime.api.RuntimeFeatures;
 import com.nododiiiii.ponderer.runtime.api.RuntimeOption;
 import com.nododiiiii.ponderer.runtime.config.RuntimeClientConfig;
 import com.nododiiiii.ponderer.runtime.interfaces.platform.InterfacePlatform;
@@ -71,22 +73,21 @@ public final class PondererLibFabricClient implements ClientModInitializer {
         }
         if (com.nododiiiii.ponderer.runtime.api.RuntimeFeatures.enabled(com.nododiiiii.ponderer.runtime.api.RuntimeFeature.RENDER_CACHE))
             ClientTickEvents.END_CLIENT_TICK.register(client -> com.nododiiiii.ponderer.runtime.render.PonderRenderCache.tick());
-        if (RuntimeOption.SCENE_TEXT_LAYER.enabled() && RuntimeOption.TEXT_PROGRESS_PANEL.enabled()) {
+        if (RuntimeFeatures.enabled(RuntimeFeature.PLAYER)) {
             ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
                 if (!PonderUiFeaturesAccess.enhanced(screen)) return;
-                ScreenEvents.beforeRender(screen).register((scr, graphics, x, y, partial) -> PonderSceneTextLayer.beforeRender(scr));
-                ScreenEvents.afterRender(screen).register((scr, graphics, x, y, partial) -> PonderSceneTextLayer.afterRender(scr, graphics));
-                ScreenEvents.remove(screen).register(scr -> PonderSceneTextLayer.cancelPending());
-            });
-            ClientTickEvents.START_CLIENT_TICK.register(client -> PonderSceneTextLayer.cancelPending());
-        }
-        if (RuntimeOption.FREE_PREVIEW.enabled()) {
-            ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
+                if (PonderUiFeaturesAccess.optionEnabled(screen, RuntimeOption.SCENE_TEXT_LAYER)
+                    && PonderUiFeaturesAccess.optionEnabled(screen, RuntimeOption.TEXT_PROGRESS_PANEL)) {
+                    ScreenEvents.beforeRender(screen).register((scr, graphics, x, y, partial) -> PonderSceneTextLayer.beforeRender(scr));
+                    ScreenEvents.afterRender(screen).register((scr, graphics, x, y, partial) -> PonderSceneTextLayer.afterRender(scr, graphics));
+                    ScreenEvents.remove(screen).register(scr -> PonderSceneTextLayer.cancelPending());
+                }
                 PonderPreviewTooltip tooltip = PonderPreviewTooltip.create(screen);
                 if (tooltip == null) return;
                 Screens.getButtons(screen).add(tooltip);
                 ScreenEvents.afterRender(screen).register((scr, graphics, x, y, partial) -> tooltip.renderTooltip(graphics, x, y));
             });
+            ClientTickEvents.START_CLIENT_TICK.register(client -> PonderSceneTextLayer.cancelPending());
         }
     }
 }

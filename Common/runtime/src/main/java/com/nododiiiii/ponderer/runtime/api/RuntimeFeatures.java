@@ -10,7 +10,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Frozen before transformation; runtime requests never install late Mixins. */
+/** Mixin capabilities are frozen before transformation. Player and timeline options can be reloaded. */
 public final class RuntimeFeatures {
     public enum Policy {
         AUTO, ON, OFF;
@@ -61,7 +61,7 @@ public final class RuntimeFeatures {
         } while (changed);
         do { changed = enabled.removeIf(feature -> !enabled.containsAll(feature.dependencies())); }
         while (changed);
-        startup = new State(Set.copyOf(requested), Set.copyOf(enabled), policies, RuntimeOption.resolve(config, enabled));
+        startup = new State(Set.copyOf(requested), Set.copyOf(enabled), policies, RuntimeOption.resolve(config, enabled, null));
         System.getLogger("PondererLib/Mixins").log(System.Logger.Level.INFO,
             "Startup features requested={0}, enabled={1}", requested, enabled);
     }
@@ -71,7 +71,14 @@ public final class RuntimeFeatures {
         return value;
     }
     public static boolean enabled(RuntimeFeature feature) { return state().enabled.contains(feature); }
-    static boolean enabled(RuntimeOption option) { return state().options.contains(option); }
+    public static Set<RuntimeOption> enabledOptions() { return state().options; }
+
+    public static synchronized void reloadOptions(Properties config) {
+        State current = state();
+        startup = new State(current.requested, current.enabled, current.policies,
+            RuntimeOption.resolve(config, current.enabled, current.options));
+    }
+
     public static Set<RuntimeFeature> enabledFeatures() { return state().enabled; }
     public static Policy policy(RuntimeFeature feature) { return state().policies.get(feature); }
     public static void require(RuntimeFeature feature, String location) {

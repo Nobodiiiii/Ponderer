@@ -3,6 +3,7 @@ package com.nododiiiii.ponderer.runtime.mixin;
 import com.nododiiiii.ponderer.runtime.api.RuntimeOption;
 import com.nododiiiii.ponderer.runtime.viewer.PonderProgressBarAccess;
 import com.nododiiiii.ponderer.runtime.viewer.PonderSmallHint;
+import com.nododiiiii.ponderer.runtime.viewer.PonderUiFeaturesAccess;
 import net.createmod.catnip.animation.LerpedFloat;
 import net.createmod.catnip.gui.UIRenderHelper;
 import net.createmod.catnip.gui.widget.AbstractSimiWidget;
@@ -39,10 +40,10 @@ public abstract class PonderProgressBarMixin extends AbstractSimiWidget {
     @Inject(method = "doRender", at = @At("TAIL"))
     private void ponderer$renderDragHint(GuiGraphics graphics, int mouseX, int mouseY, float partialTicks,
             CallbackInfo ci) {
-        if (!PonderProgressBarAccess.enhanced(ponder) || !RuntimeOption.TIMELINE_DRAG_HINT.enabled()) return;
+        if (!PonderProgressBarAccess.enhanced(ponder) || !ponderer$optionEnabled(RuntimeOption.TIMELINE_DRAG_HINT)) return;
         if (active && visible && isHovered()) {
             int hintTop = getY() + getHeight() + 4;
-            String hint = RuntimeOption.TIMELINE_CLICK_SEEK.enabled()
+            String hint = ponderer$optionEnabled(RuntimeOption.TIMELINE_CLICK_SEEK)
                 ? "ponderer.ui.playback.drag_hint" : "ponderer.ui.playback.drag_only_hint";
             PonderSmallHint.render(graphics, Component.translatable(hint),
                 getX() + getWidth() / 2, hintTop, hintTop + PonderSmallHint.getRowHeight(ponder),
@@ -54,8 +55,8 @@ public abstract class PonderProgressBarMixin extends AbstractSimiWidget {
     private void ponderer$allowClickWithoutKeyframes(double mouseX, double mouseY,
             CallbackInfoReturnable<Boolean> cir) {
         if (!PonderProgressBarAccess.enhanced(ponder)) return;
-        if (!RuntimeOption.TIMELINE_CLICK_SEEK.enabled()
-            && (!RuntimeOption.TIMELINE_DRAG_SEEK.enabled() || ponder.getActiveScene().getKeyframeCount() > 0)) return;
+        if (!ponderer$optionEnabled(RuntimeOption.TIMELINE_CLICK_SEEK)
+            && (!ponderer$optionEnabled(RuntimeOption.TIMELINE_DRAG_SEEK) || ponder.getActiveScene().getKeyframeCount() > 0)) return;
         cir.setReturnValue(active && visible && ponder.getActiveScene().getTotalTime() > 0
             && mouseX >= getX() - 2 && mouseX < getX() + getWidth() + 4
             && mouseY >= getY() - 3 && mouseY < getY() + getHeight() + 20);
@@ -63,7 +64,7 @@ public abstract class PonderProgressBarMixin extends AbstractSimiWidget {
 
     @Inject(method = "setFocused(Z)V", at = @At("HEAD"), cancellable = true)
     private void ponderer$retainFocusWhileScrubbing(boolean focused, CallbackInfo ci) {
-        if (!PonderProgressBarAccess.enhanced(ponder) || !RuntimeOption.TIMELINE_DRAG_SEEK.enabled()) return;
+        if (!PonderProgressBarAccess.enhanced(ponder) || !ponderer$optionEnabled(RuntimeOption.TIMELINE_DRAG_SEEK)) return;
         // AbstractSimiScreen drops widgets that refuse focus before dispatching drag events.
         super.setFocused(focused);
         ci.cancel();
@@ -72,10 +73,10 @@ public abstract class PonderProgressBarMixin extends AbstractSimiWidget {
     @Inject(method = "onClick(DD)V", at = @At("HEAD"), cancellable = true)
     private void ponderer$seekToClickedProgress(double mouseX, double mouseY, CallbackInfo ci) {
         if (!PonderProgressBarAccess.enhanced(ponder)) return;
-        if (RuntimeOption.TIMELINE_CLICK_SEEK.enabled()) {
+        if (ponderer$optionEnabled(RuntimeOption.TIMELINE_CLICK_SEEK)) {
             ponderer$seekToMouse(mouseX);
             ci.cancel();
-        } else if (RuntimeOption.TIMELINE_DRAG_SEEK.enabled() && ponder.getActiveScene().getKeyframeCount() == 0) {
+        } else if (ponderer$optionEnabled(RuntimeOption.TIMELINE_DRAG_SEEK) && ponder.getActiveScene().getKeyframeCount() == 0) {
             // Arm the drag without invoking Ponder's keyframe-only click on an empty list.
             ci.cancel();
         }
@@ -83,7 +84,7 @@ public abstract class PonderProgressBarMixin extends AbstractSimiWidget {
 
     @Override
     protected void onDrag(double mouseX, double mouseY, double dragX, double dragY) {
-        if (!PonderProgressBarAccess.enhanced(ponder) || !RuntimeOption.TIMELINE_DRAG_SEEK.enabled()) {
+        if (!PonderProgressBarAccess.enhanced(ponder) || !ponderer$optionEnabled(RuntimeOption.TIMELINE_DRAG_SEEK)) {
             super.onDrag(mouseX, mouseY, dragX, dragY);
             return;
         }
@@ -98,7 +99,7 @@ public abstract class PonderProgressBarMixin extends AbstractSimiWidget {
             // Match the rendered fill, which starts two pixels before the widget bounds.
             double progress = (mouseX - (getX() - 2)) / (getWidth() + 4.0);
             int targetTime = (int) Math.round(Mth.clamp(progress, 0, 1) * totalTime);
-            int keyframeIndex = RuntimeOption.TIMELINE_SNAP.enabled() ? ponderer$findNearbyKeyframe(scene, mouseX) : -2;
+            int keyframeIndex = ponderer$optionEnabled(RuntimeOption.TIMELINE_SNAP) ? ponderer$findNearbyKeyframe(scene, mouseX) : -2;
             if (keyframeIndex == -1) {
                 targetTime = 0;
             } else if (keyframeIndex == scene.getKeyframeCount()) {
@@ -119,10 +120,15 @@ public abstract class PonderProgressBarMixin extends AbstractSimiWidget {
             CallbackInfoReturnable<Integer> cir) {
         if (!PonderProgressBarAccess.enhanced(ponder)) return;
         // Ponder also uses this index for native clicks, which require a valid keyframe.
-        if (RuntimeOption.TIMELINE_CLICK_SEEK.enabled()
-            || (RuntimeOption.TIMELINE_DRAG_SEEK.enabled() && scene.getKeyframeCount() == 0)) {
-            cir.setReturnValue(RuntimeOption.TIMELINE_SNAP.enabled() ? ponderer$findNearbyKeyframe(scene, mouseX) : -2);
+        if (ponderer$optionEnabled(RuntimeOption.TIMELINE_CLICK_SEEK)
+            || (ponderer$optionEnabled(RuntimeOption.TIMELINE_DRAG_SEEK) && scene.getKeyframeCount() == 0)) {
+            cir.setReturnValue(ponderer$optionEnabled(RuntimeOption.TIMELINE_SNAP) ? ponderer$findNearbyKeyframe(scene, mouseX) : -2);
         }
+    }
+
+    @Unique
+    private boolean ponderer$optionEnabled(RuntimeOption option) {
+        return PonderUiFeaturesAccess.optionEnabled(ponder, option);
     }
 
     @Unique

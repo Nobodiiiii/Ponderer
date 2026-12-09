@@ -35,8 +35,8 @@ public final class PonderPreviewTooltip extends AbstractWidget {
 
     @Nullable
     public static PonderPreviewTooltip create(Screen screen) {
-        if (!PonderUiFeaturesAccess.enhanced(screen) || !RuntimeOption.FREE_PREVIEW.enabled()) return null;
         if (!(screen instanceof PonderUI ui)) return null;
+        if (!PonderUiFeaturesAccess.enhanced(ui) || !PonderUiFeaturesAccess.optionEnabled(ui, RuntimeOption.FREE_PREVIEW)) return null;
         PonderFreePreview preview = PonderFreePreview.find(screen);
         return preview == null ? null : new PonderPreviewTooltip(ui, preview);
     }
@@ -63,6 +63,7 @@ public final class PonderPreviewTooltip extends AbstractWidget {
     }
 
     public static void render(Screen screen, GuiGraphics graphics, int mouseX, int mouseY) {
+        if (!(screen instanceof PonderUI) || !PonderUiFeaturesAccess.optionEnabled(screen, RuntimeOption.FREE_PREVIEW)) return;
         for (var child : screen.children()) {
             if (child instanceof PonderPreviewTooltip tooltip) {
                 tooltip.renderTooltip(graphics, mouseX, mouseY);

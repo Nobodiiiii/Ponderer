@@ -2,7 +2,8 @@ package com.nododiiiii.ponderer.neoforge.runtime;
 
 import com.nododiiiii.ponderer.neoforge.interfaces.NeoForgeInterfaceEvents;
 import com.nododiiiii.ponderer.neoforge.interfaces.NeoForgeInterfacePlatform;
-import com.nododiiiii.ponderer.runtime.api.RuntimeOption;
+import com.nododiiiii.ponderer.runtime.api.RuntimeFeature;
+import com.nododiiiii.ponderer.runtime.api.RuntimeFeatures;
 import com.nododiiiii.ponderer.runtime.config.RuntimeClientConfig;
 import com.nododiiiii.ponderer.runtime.interfaces.platform.InterfacePlatform;
 import com.nododiiiii.ponderer.runtime.viewer.PonderPreviewTooltip;
@@ -49,19 +50,17 @@ final class PondererLibNeoForgeClient {
         }
         if (com.nododiiiii.ponderer.runtime.api.RuntimeFeatures.enabled(com.nododiiiii.ponderer.runtime.api.RuntimeFeature.RENDER_CACHE))
             NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> com.nododiiiii.ponderer.runtime.render.PonderRenderCache.tick());
-        if (RuntimeOption.SCENE_TEXT_LAYER.enabled() && RuntimeOption.TEXT_PROGRESS_PANEL.enabled()) {
+        if (RuntimeFeatures.enabled(RuntimeFeature.PLAYER)) {
             NeoForge.EVENT_BUS.addListener((ScreenEvent.Render.Pre event) -> PonderSceneTextLayer.beforeRender(event.getScreen()));
-            NeoForge.EVENT_BUS.addListener((ScreenEvent.Render.Post event) ->
-                PonderSceneTextLayer.afterRender(event.getScreen(), event.getGuiGraphics()));
+            NeoForge.EVENT_BUS.addListener((ScreenEvent.Render.Post event) -> {
+                PonderSceneTextLayer.afterRender(event.getScreen(), event.getGuiGraphics());
+                PonderPreviewTooltip.render(event.getScreen(), event.getGuiGraphics(), event.getMouseX(), event.getMouseY());
+            });
             NeoForge.EVENT_BUS.addListener((ClientTickEvent.Pre event) -> PonderSceneTextLayer.cancelPending());
-        }
-        if (RuntimeOption.FREE_PREVIEW.enabled()) {
             NeoForge.EVENT_BUS.addListener((ScreenEvent.Init.Post event) -> {
                 PonderPreviewTooltip tooltip = PonderPreviewTooltip.create(event.getScreen());
                 if (tooltip != null) event.addListener(tooltip);
             });
-            NeoForge.EVENT_BUS.addListener((ScreenEvent.Render.Post event) ->
-                PonderPreviewTooltip.render(event.getScreen(), event.getGuiGraphics(), event.getMouseX(), event.getMouseY()));
         }
     }
 }

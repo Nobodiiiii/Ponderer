@@ -43,6 +43,8 @@ import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.EnumSet;
+
 @Mixin(value = PonderUI.class, priority = 1100)
 public abstract class PonderUIMixin extends AbstractPonderScreen implements PonderUiZoomAccess, PonderUiPreviewAccess, com.nododiiiii.ponderer.runtime.viewer.PonderUiFeaturesAccess {
 
@@ -59,10 +61,24 @@ public abstract class PonderUIMixin extends AbstractPonderScreen implements Pond
     private PonderButton ponderer$settingsButton;
 
     @Unique private boolean ponderer$enhanced;
+    @Unique private EnumSet<RuntimeOption> ponderer$options;
+
     @Override public boolean ponderer$playerEnhanced() { return ponderer$enhanced; }
+
+    @Override
+    public boolean ponderer$optionEnabled(RuntimeOption option) {
+        return ponderer$options == null ? option.enabled() : option.enabledIn(ponderer$options);
+    }
+
     @Inject(method = "init", at = @At("HEAD"))
     private void ponderer$capturePlayerPolicy(CallbackInfo ci) {
         ponderer$enhanced = RuntimeFeatures.playerEnabled();
+        if (ponderer$options == null) ponderer$options = EnumSet.noneOf(RuntimeOption.class);
+        ponderer$options.clear();
+        ponderer$options.addAll(RuntimeFeatures.enabledOptions());
+        ponderer$previewSpaceHeld = false;
+        ponderer$previewResumeHeld = false;
+        ponderer$previewTextHeld = false;
         if (!ponderer$enhanced) {
             if (ponderer$freePreview != null) ponderer$freePreview.stop();
             ponderer$zoomSlider = null;
@@ -128,15 +144,20 @@ public abstract class PonderUIMixin extends AbstractPonderScreen implements Pond
         PonderUI self = (PonderUI) (Object) this;
         ponderer$zoomSlider = null;
         if (ponderer$freePreview != null) ponderer$freePreview.clearButtons();
-        if (!RuntimeClientConfig.previewDisabledForSession() && RuntimeOption.ZOOM_SLIDER.enabled())
+        if (ponderer$optionEnabled(RuntimeOption.ZOOM_SLIDER))
             ponderer$zoomSlider = addWidget(new PonderZoomSlider(self));
-        if (PonderFreePreview.enabled()) {
+        if (ponderer$optionEnabled(RuntimeOption.FREE_PREVIEW)) {
             var preview = ponderer$getFreePreview();
             addWidget(preview.createButton(ponderer$zoomSlider));
             addWidget(preview.createOptionsButton(() -> ponderer$openPreviewOptions(self)));
+        } else if (ponderer$freePreview != null) {
+            ponderer$freePreview.stop();
         }
         ponderer$refreshPreviewControls();
-        if (!RuntimeOption.TEXT_PROGRESS_PANEL.enabled()) return;
+        if (!ponderer$optionEnabled(RuntimeOption.TEXT_PROGRESS_PANEL)) {
+            ponderer$textList = null;
+            return;
+        }
         PonderTextListWidget textList = new PonderTextListWidget(self);
         if (ponderer$textList != null) {
             textList.setPanelVisible(ponderer$textList.isPanelVisible());
@@ -186,25 +207,33 @@ public abstract class PonderUIMixin extends AbstractPonderScreen implements Pond
         ponderer$previewSpaceHeld = false;
         ponderer$previewResumeHeld = false;
         ponderer$previewTextHeld = false;
-        PonderPreviewOptions.open(self, this::ponderer$refreshPreviewControls);
+        PonderPreviewOptions.open(self, this::ponderer$applyPreviewControls);
+    }
+
+    @Unique
+    private void ponderer$applyPreviewControls(boolean disabled) {
+        if (disabled) {
+            ponderer$options.remove(RuntimeOption.FREE_PREVIEW);
+            ponderer$options.remove(RuntimeOption.PREVIEW_SHORTCUTS);
+            ponderer$options.remove(RuntimeOption.ZOOM_SLIDER);
+            if (ponderer$freePreview != null) ponderer$freePreview.stop();
+            ponderer$setUserZoom(1);
+        }
+        ponderer$refreshPreviewControls();
     }
 
     @Unique
     private void ponderer$refreshPreviewControls() {
-        boolean stoppedForSession = RuntimeClientConfig.previewDisabledForSession();
-        boolean visible = !stoppedForSession && !RuntimeClientConfig.previewControlsHidden();
+        boolean visible = !RuntimeClientConfig.previewControlsHidden();
         if (ponderer$zoomSlider != null) {
-            ponderer$zoomSlider.active = ponderer$zoomSlider.visible = visible;
-            if (!visible && getFocused() == ponderer$zoomSlider) {
+            boolean shown = visible && ponderer$optionEnabled(RuntimeOption.ZOOM_SLIDER);
+            ponderer$zoomSlider.active = ponderer$zoomSlider.visible = shown;
+            if (!shown && getFocused() == ponderer$zoomSlider) {
                 setFocused(null);
                 setDragging(false);
             }
         }
-        if (ponderer$freePreview != null) {
-            if (stoppedForSession) ponderer$freePreview.stop();
-            ponderer$freePreview.updateButtonVisibility(visible);
-        }
-        if (stoppedForSession && ponderer$userZoom != 1) ponderer$setUserZoom(1);
+        if (ponderer$freePreview != null) ponderer$freePreview.updateButtonVisibility(visible);
         if (ponderer$textList != null) ponderer$textList.updateLayout();
     }
 
@@ -216,6 +245,21 @@ public abstract class PonderUIMixin extends AbstractPonderScreen implements Pond
         for (Renderable widget : getRenderables()) {
             widget.render(graphics, mouseX, mouseY, partialTicks);
         }
+        graphics.pose().popPose();
+    }
+
+    @Override
+    protected void renderWindowForeground(GuiGraphics graphics, int mouseX, int mouseY, float partialTicks) {
+        super.renderWindowForeground(graphics, mouseX, mouseY, partialTicks);
+        if (!ponderer$enhanced) return;
+        graphics.pose().pushPose();
+        int z = RuntimeOption.PLAYER_DEPTH_FIX.enabled() ? PonderRuntimeZLayers.PONDER_BUTTON_LAYER
+            : PonderRuntimeZLayers.PONDER_HOVER_TOOLTIP_BASE;
+        graphics.pose().translate(0, 0, z);
+        if (ponderer$zoomSlider != null) ponderer$zoomSlider.renderHoverHints(graphics, mouseX, mouseY);
+        if (ponderer$freePreview != null) ponderer$freePreview.renderButtonTooltip(graphics, mouseX, mouseY);
+        if (ponderer$textList != null) ponderer$textList.renderRowTooltip(graphics, mouseX, mouseY);
+        graphics.flush();
         graphics.pose().popPose();
     }
 
@@ -456,7 +500,7 @@ public abstract class PonderUIMixin extends AbstractPonderScreen implements Pond
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (PlaybackUiExtensions.keyPressed(this, keyCode, scanCode, modifiers)) return true;
-        if (!ponderer$enhanced || !PonderFreePreview.enabled() || !RuntimeOption.PREVIEW_SHORTCUTS.enabled())
+        if (!ponderer$enhanced || !ponderer$optionEnabled(RuntimeOption.PREVIEW_SHORTCUTS))
             return super.keyPressed(keyCode, scanCode, modifiers);
         if (keyCode == GLFW.GLFW_KEY_T
             && (ponderer$getFreePreview().isActive() || ponderer$previewTextHeld)) {
@@ -484,7 +528,7 @@ public abstract class PonderUIMixin extends AbstractPonderScreen implements Pond
 
     @Override
     public boolean keyReleased(int keyCode, int scanCode, int modifiers) {
-        if (!ponderer$enhanced || !PonderFreePreview.enabled() || !RuntimeOption.PREVIEW_SHORTCUTS.enabled())
+        if (!ponderer$enhanced || !ponderer$optionEnabled(RuntimeOption.PREVIEW_SHORTCUTS))
             return super.keyReleased(keyCode, scanCode, modifiers);
         if (keyCode == GLFW.GLFW_KEY_T && ponderer$previewTextHeld) {
             ponderer$previewTextHeld = false;
