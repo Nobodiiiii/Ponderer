@@ -60,13 +60,23 @@ jobs:
           if mc != "1.21.1":
               raise SystemExit(f"Unexpected Minecraft version: {mc}")
           changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
-          notes = re.search(rf"^## {re.escape(mod)}[ \t]*\n(.*?)(?=^## |\Z)", changelog, re.M | re.S)
-          if not notes:
-              raise SystemExit(f"Missing changelog for Ponderer {mod}")
+
+          def changelog_notes(heading):
+              pattern = rf"^## {re.escape(heading)}[ \t]*(?:\n|\Z)(.*?)(?=^## |\Z)"
+              sections = re.findall(pattern, changelog, re.M | re.S)
+              if len(sections) != 1:
+                  raise SystemExit(f"Expected exactly one changelog section '## {heading}', found {len(sections)}")
+              notes = sections[0].rstrip().removesuffix("\n---").strip()
+              if not notes or notes == "---":
+                  raise SystemExit(f"Empty changelog section '## {heading}'")
+              return notes
+
+          mod_notes = changelog_notes(mod)
+          lib_notes = changelog_notes(f"Ponderer Lib {lib}")
           root = Path("release-artifacts")
           root.mkdir()
           (root / "release.json").write_text(json.dumps({
-              "mc": mc, "mod": mod, "lib": lib, "notes": notes[1].strip().removesuffix("---").strip(),
+              "mc": mc, "mod": mod, "lib": lib, "mod_notes": mod_notes, "lib_notes": lib_notes,
           }), encoding="utf-8")
           for module in ("NeoForge", "Fabric"):
               loader = module.lower()
@@ -224,12 +234,12 @@ jobs:
                   return version_id
 
               lib_id = modrinth_release(lib_jar, f"lib-{lib}-{mc}-{loader}", f"Lib {lib} [{label}] {mc}",
-                                         f"Ponderer Lib {lib} for Minecraft {mc} ({label}).", [], False)
+                                         release["lib_notes"], [], False)
               link = f"https://modrinth.com/mod/the-ponderer/version/{lib_id}"
               notes = f"**必需前置 / Required dependency:** [Ponderer Lib ({label})]({link})\n\n"
               notes += "请将对应 Lib JAR 放入 `mods`。 Install the linked Lib JAR in `mods`.\n\n"
               modrinth_release(mod_jar, mod, f"Ponderer - 思索者 [{label}] {mc} - {mod}",
-                               notes + release["notes"], [
+                               notes + release["mod_notes"], [
                                    {"version_id": lib_id, "dependency_type": "required"},
                                    {"project_id": "u6dRKJwZ", "dependency_type": "optional"},
                                ], True)
@@ -283,7 +293,7 @@ jobs:
                   return file_id
 
               lib_id = curseforge_release(lib_jar, "ponderer-lib", 1808352, lib,
-                                          f"Ponderer Lib {lib} for Minecraft {mc} ({label}).")
+                                          release["lib_notes"])
 
               def is_public(file_id, jar):
                   url = f"https://edge.forgecdn.net/files/{file_id // 1000}/{file_id % 1000}/{jar.name}"
@@ -300,7 +310,7 @@ jobs:
                       time.sleep(10)
               else:
                   raise SystemExit(f"Lib file {lib_id} is not public yet; rerun this job after CurseForge review")
-              mod_id = curseforge_release(mod_jar, "the-ponderer", 1461949, mod, release["notes"], needs_lib=True)
+              mod_id = curseforge_release(mod_jar, "the-ponderer", 1461949, mod, release["mod_notes"], needs_lib=True)
               status = "verified" if is_public(mod_id, mod_jar) else "not confirmed yet"
               print(f"CurseForge public download for file {mod_id}: {status}")
           PY

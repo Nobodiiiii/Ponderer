@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.12.2
+
+### 中文
+
+- 升级时请一并安装对应加载器的 **Ponderer Lib `0.1.3` 或更高版本**。
+- 思索界面左下角的齿轮可打开思索者菜单。在「通用设置」中可以调整播放器、时间线、渲染修复和启动模块。
+- 合并蓝图和投影仪的配置入口，可在同一页面管理客户端设置和有权限修改的服务端设置。
+- 编辑器预览仍可操作时间线，即使普通思索播放器的增强功能已关闭。
+- 减少坐标和结构触发、投影仪查找及服务端自动同步时重复读取或复制场景的开销。
+
+### English
+
+- Update **Ponderer Lib to `0.1.3` or newer** for your loader.
+- The gear in the lower-left corner of the Ponder screen opens the Ponderer menu. General Settings now includes player, timeline, rendering fix, and startup module options.
+- Blueprint and projector settings now share one screen for client settings and server settings you have permission to change.
+- The editor preview timeline remains interactive when playback enhancements are disabled for the regular Ponder player.
+- Reduced repeated scene reads and copying when checking coordinate and structure triggers, looking up projector scenes, and syncing scenes from the server.
+
+---
+
+## Ponderer Lib 0.1.3
+
+### 中文
+
+- 单独安装 Lib 时，可通过思索界面左下角的齿轮打开 Lib 客户端配置。
+- 播放倍速、自由预览、缩放滑条和文本进度面板可分别开关。时间线也可单独配置点击跳转、拖动定位、关键帧吸附和拖动提示。保存后重新打开思索即可应用。
+- 暂停按钮旁新增选项，可隐藏暂停按钮与缩放滑条并保留自由预览操作，也可关闭自由预览和缩放功能。文本进度面板的默认显示状态可在 Lib 配置中修改。
+- 启动模块支持按需启用、启用和关闭三种策略。场景深度、贴图镜头朝向和半透明区段绘制顺序也可分别配置。这些改动在重启游戏后生效。
+
+### English
+
+- With only the Lib installed, the gear in the lower-left corner of the Ponder screen opens the Lib client config.
+- Toggle playback speed controls, free preview, the zoom slider, and the text progress panel individually. The timeline also has separate options for click to seek, drag to seek, keyframe snapping, and the drag hint. Reopen Ponder after saving to apply these settings.
+- The new options button beside Pause can hide the pause button and zoom slider while keeping free preview available, or turn off free preview and zoom entirely. The Lib config also controls whether the text progress panel opens by default.
+- Set each startup module to Auto, On, or Off. Scene depth, camera-facing textures, and translucent section draw order fixes can also be configured individually. These changes take effect after restarting the game.
+
+---
+
 ## 1.12.1
 
 ### 中文
