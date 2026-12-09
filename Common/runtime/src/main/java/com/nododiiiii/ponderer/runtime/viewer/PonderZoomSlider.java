@@ -18,6 +18,7 @@ public class PonderZoomSlider extends AbstractSliderButton {
     // Align the bar and preview button with the text panel's outer right border.
     private static final int HEADER_MARGIN = PonderTextListWidget.OUTER_RIGHT_PADDING;
     private static final int LABEL_GAP = 4;
+    private static final int LABEL_LAYER = 20;
 
     private final PonderUI ponder;
     private final PonderUiZoomAccess zoom;
@@ -103,10 +104,10 @@ public class PonderZoomSlider extends AbstractSliderButton {
         new BoxElement().withBackground(PonderUI.BACKGROUND_FLAT)
             .gradientBorder(highlighted ? PonderUI.COLOR_HOVER : PonderUI.COLOR_IDLE)
             .withBorderOffset(-2)
-            .at(barX - 4, barY - 4, 400).withBounds(barWidth + 8, 9).render(graphics);
+            .at(barX - 4, barY - 4, 0).withBounds(barWidth + 8, 9).render(graphics);
 
         graphics.pose().pushPose();
-        graphics.pose().translate(barX - 2, barY - 2, 410);
+        graphics.pose().translate(barX - 2, barY - 2, 10);
         float fill = (float) ((barWidth + 4) * value);
         var colors = PonderProgressBar.BAR_COLORS;
         var handle = highlighted ? PonderUI.COLOR_HOVER : PonderUI.COLOR_IDLE;
@@ -122,7 +123,7 @@ public class PonderZoomSlider extends AbstractSliderButton {
         graphics.pose().popPose();
 
         graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 420);
+        graphics.pose().translate(0, 0, LABEL_LAYER);
         graphics.drawString(font, label, labelX, labelY, 0xFFFFFFFF, false);
         graphics.pose().popPose();
 
@@ -134,9 +135,9 @@ public class PonderZoomSlider extends AbstractSliderButton {
             int multiplierCenterX = Math.round(barX - 2 + fill);
             int hintColor = UIRenderHelper.COLOR_TEXT_DARKER.getFirst().getRGB();
             PonderSmallHint.render(graphics, multiplier,
-                multiplierCenterX, 2 * barCenterY - hintBottom, 2 * barCenterY - hintTop, hintColor);
+                multiplierCenterX, 2 * barCenterY - hintBottom, 2 * barCenterY - hintTop, LABEL_LAYER, hintColor);
             PonderSmallHint.render(graphics, Component.translatable("ponderer.ui.zoom.hint"),
-                hintCenterX, hintTop, hintBottom, hintColor);
+                hintCenterX, hintTop, hintBottom, LABEL_LAYER, hintColor);
         }
     }
 }

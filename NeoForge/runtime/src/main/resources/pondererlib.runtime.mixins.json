@@ -22,7 +22,6 @@
     "TranslucentSectionMixin",
     "WorldSectionRenderCacheMixin",
     "TextureAtlasAccessor",
-    "PlaybackUiExtensionMixin",
     "LerpedFloatInterpolationMixin",
     "WorldSectionInterpolationMixin",
     "PonderSceneAccessor",

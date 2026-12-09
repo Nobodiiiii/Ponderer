@@ -32,11 +32,15 @@ public final class PonderSmallHint {
     }
 
     public static void render(GuiGraphics graphics, Component hint, int centerX, float top, float bottom, int color) {
+        render(graphics, hint, centerX, top, bottom, 500, color);
+    }
+
+    public static void render(GuiGraphics graphics, Component hint, int centerX, float top, float bottom, int z, int color) {
         var font = Minecraft.getInstance().font;
         float scale = getScale();
         float hintY = top + (bottom - top - font.lineHeight * scale) / 2;
         graphics.pose().pushPose();
-        graphics.pose().translate(centerX, hintY, 500);
+        graphics.pose().translate(centerX, hintY, z);
         graphics.pose().scale(scale, scale, 1);
         graphics.drawCenteredString(font, hint, 0, 0, color);
         graphics.pose().popPose();

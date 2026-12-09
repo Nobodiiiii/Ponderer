@@ -2,7 +2,7 @@ package com.nododiiiii.ponderer.application.network;
 
 import com.nododiiiii.ponderer.feedback.FeedbackLevel;
 import com.nododiiiii.ponderer.feedback.ClientFeedback;
-import com.nododiiiii.ponderer.application.ui.ProjectorFeatureConfigScreen;
+import com.nododiiiii.ponderer.application.ui.BlueprintProjectorConfigScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import com.nododiiiii.ponderer.features.projector.protocol.ProjectorFeatureConfigResponsePayload;
@@ -14,7 +14,7 @@ public final class ProjectorFeatureConfigResponseClientHandler {
 
     public static void handle(ProjectorFeatureConfigResponsePayload payload) {
         Minecraft client = Minecraft.getInstance();
-        if (ClientFeedback.responseScreen() instanceof ProjectorFeatureConfigScreen screen) {
+        if (ClientFeedback.responseScreen() instanceof BlueprintProjectorConfigScreen screen) {
             screen.receiveServerState(payload);
             return;
         }

@@ -1,7 +1,6 @@
 package com.nododiiiii.ponderer.runtime.viewer;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.nododiiiii.ponderer.runtime.api.RuntimeOption;
 import com.nododiiiii.ponderer.runtime.mixin.PonderUIAccessor;
 import com.nododiiiii.ponderer.runtime.core.TextIndexStore;
 import net.createmod.catnip.gui.UIRenderHelper;
@@ -138,8 +137,6 @@ public class PonderTextListWidget extends AbstractWidget {
         int h = getHeight() - 2 * BORDER_SIZE;
 
         graphics.pose().pushPose();
-        // Both the ordinary and raised widget passes must place the entire panel below scene text.
-        if (RuntimeOption.PLAYER_DEPTH_FIX.enabled()) graphics.pose().last().pose().m32(PonderRuntimeZLayers.TEXT_PROGRESS_LAYER);
         renderSpeechBox(graphics, x, y, w, h);
         // BoxElement draws immediately and writes depth; keep the list above its background.
         graphics.pose().translate(0, 0, 20);
@@ -210,10 +207,9 @@ public class PonderTextListWidget extends AbstractWidget {
         }
         TextIndexStore.Entry hoveredEntry = entryAt(mouseX, mouseY, entries, listTop, listBottom, visibleRows);
         if (hoveredEntry != null) {
+            graphics.pose().translate(0, 0, PonderRuntimeZLayers.UNDERLAY_TOOLTIP_OFFSET);
             graphics.renderTooltip(font, Component.literal(previewLabel(hoveredEntry)), mouseX, mouseY);
         }
-        // Flush the panel and its tooltip together, retaining the same depth ordering in both passes.
-        graphics.flush();
         graphics.pose().popPose();
     }
 

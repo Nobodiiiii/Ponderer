@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.network.chat.Component;
 
+import javax.annotation.Nullable;
 import java.util.List;
 
 public final class PonderPreviewOptions {
@@ -19,7 +20,7 @@ public final class PonderPreviewOptions {
     public static void open(PonderUI source, Runnable refreshControls) {
         new RuntimeDialogScreen(source,
             List.of(text("title")),
-            List.of(text("explain_hide"), text("explain_disable"), Component.empty(), text("settings")),
+            List.of(text("explain_hide"), text("explain_disable"), Component.empty(), textWithMenuKey("settings")),
             List.of(
                 new RuntimeDialogScreen.Button(text("hide"), dialog -> apply(dialog, refreshControls, false)),
                 new RuntimeDialogScreen.Button(text("disable"), dialog -> apply(dialog, refreshControls, true)),
@@ -30,21 +31,40 @@ public final class PonderPreviewOptions {
     private static void apply(RuntimeDialogScreen dialog, Runnable refreshControls, boolean disable) {
         Minecraft client = Minecraft.getInstance();
         String result = disable ? "disabled" : "hidden";
-        String details = disable ? "disabled_hint" : "restore_hint";
+        Component details;
         try {
             if (disable) {
-                if (!RuntimeClientConfig.disablePreview(client.gameDirectory.toPath())) details = "mirror_failed";
+                details = RuntimeClientConfig.disablePreview(client.gameDirectory.toPath())
+                    ? textWithMenuKey("disabled_hint") : text("mirror_failed");
             } else {
                 RuntimeClientConfig.hidePreviewControls();
+                details = textWithMenuKey("restore_hint");
             }
         } catch (RuntimeException error) {
             LOGGER.log(System.Logger.Level.ERROR, "Cannot save preview controls", error);
             result = "save_failed";
-            details = "restore_hint";
+            details = textWithMenuKey("restore_hint");
         }
         dialog.closeToSource();
         refreshControls.run();
-        client.getToasts().addToast(SystemToast.multiline(client, TOAST_ID, text(result), text(details)));
+        client.getToasts().addToast(SystemToast.multiline(client, TOAST_ID, text(result), details));
+    }
+
+    private static Component textWithMenuKey(String key) {
+        Component keyText = menuKey();
+        return keyText == null ? text(key) : Component.translatable(LANG + key + "_key", keyText);
+    }
+
+    @Nullable
+    private static Component menuKey() {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.options == null || client.options.keyMappings == null) return null;
+        for (var mapping : client.options.keyMappings) {
+            if (mapping != null && "key.ponderer.open_function_page".equals(mapping.getName())) {
+                return mapping.isUnbound() ? null : mapping.getTranslatedKeyMessage();
+            }
+        }
+        return null;
     }
 
     private static Component text(String key) {

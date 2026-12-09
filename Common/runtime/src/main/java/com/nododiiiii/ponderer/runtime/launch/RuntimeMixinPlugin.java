@@ -17,7 +17,8 @@ public class RuntimeMixinPlugin implements IMixinConfigPlugin {
         String simple = mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1);
         if (simple.startsWith("Sandbox")) return enabled(RuntimeFeature.INTERFACES);
         return switch (simple) {
-            case "PonderUIMixin", "PonderPlaybackMixin" -> enabled(RuntimeFeature.PLAYER);
+            case "PonderUIMixin" -> true;
+            case "PonderPlaybackMixin" -> enabled(RuntimeFeature.PLAYER);
             case "LerpedFloatInterpolationMixin" -> RuntimeOption.PLAYBACK_SPEED.enabled();
             case "WorldSectionInterpolationMixin" -> RuntimeOption.PLAYBACK_SPEED.enabled() || RuntimeOption.FREE_PREVIEW.enabled();
             case "PonderProgressBarMixin" -> RuntimeOption.TIMELINE_CLICK_SEEK.enabled() || RuntimeOption.TIMELINE_DRAG_SEEK.enabled();
@@ -28,7 +29,6 @@ public class RuntimeMixinPlugin implements IMixinConfigPlugin {
             case "WorldSectionRenderCacheMixin", "TextureAtlasAccessor" -> enabled(RuntimeFeature.RENDER_CACHE);
             case "AnimationTickHolderMixin", "TextWindowElementAccessor", "InputWindowElementAccessor" -> enabled(RuntimeFeature.DETACHED_RENDERING);
             case "RenderSystemShaderLightsAccessor" -> enabled(RuntimeFeature.SHADER_LIGHTS);
-            case "PlaybackUiExtensionMixin" -> enabled(RuntimeFeature.UI_EXTENSIONS) && !enabled(RuntimeFeature.PLAYER);
             case "PonderSceneCameraMixin" -> RuntimeOption.CAMERA_FACING.enabled();
             case "TranslucentSectionMixin" -> RuntimeOption.TRANSLUCENT_SECTIONS.enabled();
             case "PonderLevelMixin", "PonderSceneLocalizedTextMixin", "PonderStructureSourceMixin", "WorldSectionElementImplMixin",

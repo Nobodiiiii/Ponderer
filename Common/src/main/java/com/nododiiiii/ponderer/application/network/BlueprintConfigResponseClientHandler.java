@@ -2,7 +2,7 @@ package com.nododiiiii.ponderer.application.network;
 
 import com.nododiiiii.ponderer.feedback.FeedbackLevel;
 import com.nododiiiii.ponderer.feedback.ClientFeedback;
-import com.nododiiiii.ponderer.application.ui.BlueprintItemConfigScreen;
+import com.nododiiiii.ponderer.application.ui.BlueprintProjectorConfigScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import com.nododiiiii.ponderer.features.blueprint.protocol.BlueprintConfigResponsePayload;
@@ -14,7 +14,7 @@ public final class BlueprintConfigResponseClientHandler {
 
     public static void handle(BlueprintConfigResponsePayload payload) {
         Minecraft client = Minecraft.getInstance();
-        if (ClientFeedback.responseScreen() instanceof BlueprintItemConfigScreen screen) {
+        if (ClientFeedback.responseScreen() instanceof BlueprintProjectorConfigScreen screen) {
             screen.receiveServerState(payload);
             return;
         }

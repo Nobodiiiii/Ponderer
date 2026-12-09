@@ -1,10 +1,16 @@
 package com.nododiiiii.ponderer;
 
+import com.electronwill.nightconfig.core.file.CommentedFileConfig;
+import com.electronwill.nightconfig.core.file.FileNotFoundAction;
+import com.electronwill.nightconfig.core.io.WritingMode;
 import com.nododiiiii.ponderer.ai.AiConfigMigration;
 import com.nododiiiii.ponderer.ai.AiDefaults;
+import com.nododiiiii.ponderer.runtime.config.RuntimeClientConfig;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public class Config {
     private static final ModConfigSpec.Builder SERVER_BUILDER = new ModConfigSpec.Builder();
@@ -54,12 +60,6 @@ public class Config {
     public static final ModConfigSpec.BooleanValue DEFAULT_EDITABLE = CLIENT_BUILDER
         .comment("Default editable value for newly created scenes and scenes without an explicit editable flag.")
         .define("defaultEditable", true);
-
-    public static final ModConfigSpec.BooleanValue DEFAULT_TEXT_PROGRESS = CLIENT_BUILDER
-        .comment("Show the text progress panel by default when opening a Ponder scene.",
-                 "Right-click the Comfy Reading button to toggle this default; left-click toggles the current panel.")
-        .translation("ponderer.ui.mod_config.default_text_progress")
-        .define("defaultTextProgress", false);
 
     public static final ModConfigSpec.ConfigValue<String> AUTO_SYNC_SERVER_PONDERS = CLIENT_BUILDER
         .comment("Automatically sync server Ponder scenes and their structures: 'auto', 'on', or 'off'.",
@@ -243,4 +243,29 @@ public class Config {
     }
 
     public static final ModConfigSpec CLIENT_SPEC = CLIENT_BUILDER.build();
+
+    /** Copies legacy preferences before the loader corrects the old client file against the current spec. */
+    public static void migrateClientConfig(Path configDirectory) {
+        Path productPath = configDirectory.resolve(Ponderer.MODID + "-client.toml");
+        AiConfigMigration.migrate(productPath);
+        if (!Files.exists(productPath)) return;
+
+        Path libPath = configDirectory.resolve("pondererlib-client.toml");
+        try (var productConfig = CommentedFileConfig.builder(productPath).sync().build()) {
+            productConfig.load();
+            if (!(productConfig.get("defaultTextProgress") instanceof Boolean previous)) return;
+
+            try (var libConfig = CommentedFileConfig.builder(libPath)
+                    .sync().preserveInsertionOrder().onFileNotFound(FileNotFoundAction.READ_NOTHING)
+                    .writingMode(WritingMode.REPLACE_ATOMIC).build()) {
+                libConfig.load();
+                var path = RuntimeClientConfig.DEFAULT_TEXT_PROGRESS.getPath();
+                if (libConfig.contains(path)) return;
+                libConfig.set(path, previous);
+                libConfig.save();
+            }
+        } catch (RuntimeException exception) {
+            throw new IllegalStateException("Failed to migrate the text progress preference from " + productPath, exception);
+        }
+    }
 }

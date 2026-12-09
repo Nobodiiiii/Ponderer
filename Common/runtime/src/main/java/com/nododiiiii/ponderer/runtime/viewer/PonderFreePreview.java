@@ -5,6 +5,8 @@ import com.nododiiiii.ponderer.runtime.api.RuntimeOption;
 import com.nododiiiii.ponderer.runtime.config.RuntimeClientConfig;
 import com.nododiiiii.ponderer.runtime.mixin.PonderUIAccessor;
 import com.nododiiiii.ponderer.runtime.ui.RuntimeDialogScreen;
+import net.createmod.catnip.gui.element.RenderElement;
+import net.createmod.ponder.enums.PonderGuiTextures;
 import net.createmod.ponder.foundation.PonderScene;
 import net.createmod.ponder.foundation.ui.PonderButton;
 import net.createmod.ponder.foundation.ui.PonderUI;
@@ -12,6 +14,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import org.lwjgl.glfw.GLFW;
@@ -54,7 +57,10 @@ public final class PonderFreePreview {
         int side = button.getHeight();
         var tooltip = Component.translatable("ponderer.ui.preview.options.tooltip");
         optionsButton = new PonderSpeedButton(ui.width - PonderTextListWidget.OUTER_RIGHT_PADDING - side,
-            button.getY(), side, Component.literal("×"), tooltip, open);
+            button.getY(), side, CommonComponents.EMPTY, tooltip, open);
+        PonderGuiTextures icon = PonderGuiTextures.ICON_DISABLE;
+        optionsButton.showingElement(RenderElement.of(icon)
+            .at((side - icon.getWidth()) / 2f, (side - icon.getHeight()) / 2f));
         return optionsButton;
     }
 
@@ -267,13 +273,19 @@ public final class PonderFreePreview {
         return true;
     }
 
-    public void renderButtonTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
-        if (button == null || !button.visible) return;
+    public void renderControls(GuiGraphics graphics, int mouseX, int mouseY, float partialTicks, float fade) {
+        if (button == null) return;
+        button.fade().startWithValue(fade);
+        optionsButton.fade().startWithValue(fade);
+        button.render(graphics, mouseX, mouseY, partialTicks);
+        optionsButton.render(graphics, mouseX, mouseY, partialTicks);
+
+        if (!button.visible) return;
         boolean overOptions = optionsButton.isVisible() && optionsButton.isMouseOver(mouseX, mouseY);
         boolean overPause = button.isVisible() && button.isMouseOver(mouseX, mouseY);
         if (!overOptions && !overPause) return;
         graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, RuntimeOption.PLAYER_DEPTH_FIX.enabled() ? PonderRuntimeZLayers.PONDER_BUTTON_LAYER + 500 : 500);
+        graphics.pose().translate(0, 0, PonderRuntimeZLayers.UNDERLAY_TOOLTIP_OFFSET);
         String action = isActive() ? "ponderer.ui.preview.resume" : "ponderer.ui.preview.pause";
         String title = RuntimeOption.PREVIEW_SHORTCUTS.enabled() ? "ponderer.ui.preview.shortcut" : action;
         List<Component> lines = overOptions ? List.of(optionsButton.getMessage()) : controlsTooltip(title, textVisible, true);

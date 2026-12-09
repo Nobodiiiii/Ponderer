@@ -27,6 +27,12 @@ public class FunctionScreen extends AbstractReadonlyDeclarativeListScreen {
     @Nullable
     private final PonderScreenNavigation.ReturnState ponderReturnState;
 
+    public static void openFromPonder(Screen parent) {
+        var returnState = PonderScreenNavigation.captureReturnState();
+        PonderScreenNavigation.suppressNextPonderReturn();
+        Minecraft.getInstance().setScreen(new FunctionScreen(parent, returnState));
+    }
+
     public FunctionScreen() {
         this(null, null);
     }
@@ -101,18 +107,12 @@ public class FunctionScreen extends AbstractReadonlyDeclarativeListScreen {
                 new ButtonDef("ponderer.ui.function_page.ai_config",
                     () -> Minecraft.getInstance().setScreen(new AiConfigScreen(this)),
                     "ponderer.ui.function_page.ai_config.tooltip"),
-                new ButtonDef("ponderer.ui.mod_config.category.blueprint",
-                    () -> Minecraft.getInstance().setScreen(new BlueprintItemConfigScreen(this)),
-                    "ponderer.ui.mod_config.category.blueprint.tooltip"),
-                new ButtonDef("ponderer.ui.mod_config.category.projector",
-                    () -> Minecraft.getInstance().setScreen(new ProjectorFeatureConfigScreen(this)),
-                    "ponderer.ui.mod_config.category.projector.tooltip"),
+                new ButtonDef("ponderer.ui.mod_config.blueprint_projector.button",
+                    () -> Minecraft.getInstance().setScreen(new BlueprintProjectorConfigScreen(this)),
+                    "ponderer.ui.mod_config.blueprint_projector.tooltip"),
                 new ButtonDef("ponderer.ui.function_page.keybindings",
                     () -> Minecraft.getInstance().setScreen(new PondererKeyBindingsScreen(this)),
-                    "ponderer.ui.function_page.keybindings.tooltip"),
-                new ButtonDef("ponderer.ui.mod_config.category.runtime",
-                    () -> Minecraft.getInstance().setScreen(new PondererRuntimeConfigScreen(this)),
-                    "ponderer.ui.mod_config.category.runtime.tooltip"))));
+                    "ponderer.ui.function_page.keybindings.tooltip"))));
     }
 
     @Override

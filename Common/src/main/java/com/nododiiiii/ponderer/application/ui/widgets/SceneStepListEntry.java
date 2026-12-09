@@ -1,5 +1,6 @@
 package com.nododiiiii.ponderer.application.ui.widgets;
 
+import com.nododiiiii.ponderer.runtime.ui.SectionHeaderStyle;
 import net.createmod.catnip.config.ui.BaseConfigScreen;
 import net.createmod.catnip.config.ui.ConfigScreenList;
 import net.createmod.catnip.data.Couple;
@@ -31,8 +32,8 @@ public class SceneStepListEntry extends ConfigScreenList.LabeledEntry implements
         BaseConfigScreen.COLOR_TITLE_C,
         BaseConfigScreen.COLOR_TITLE_C.copy().darker()).map(Color::setImmutable);
     private static final Couple<Color> SELECTED_COLORS = Couple.create(
-        new Color(SectionHeaderRenderer.TEXT_COLOR),
-        new Color(SectionHeaderRenderer.TEXT_COLOR).scaleAlpha(0xDD / 255f)).map(Color::setImmutable);
+        new Color(SectionHeaderStyle.TEXT_COLOR),
+        new Color(SectionHeaderStyle.TEXT_COLOR).scaleAlpha(0xDD / 255f)).map(Color::setImmutable);
 
     public record ActionButton(
         BoxWidget widget,

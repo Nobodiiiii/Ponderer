@@ -6,6 +6,7 @@ import net.createmod.catnip.config.ui.ConfigScreen;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
@@ -21,15 +22,15 @@ public abstract class AbstractDeclarativeConfigListScreen extends AbstractDeclar
 
     private final String modId;
     protected final ConfigScope scope;
-    protected final ModConfigSpec spec;
+    private final List<ModConfigSpec> specs;
 
     protected AbstractDeclarativeConfigListScreen(@Nullable net.minecraft.client.gui.screens.Screen parent,
                                                   String modId, String scopeKey, String titleKey,
-                                                  ConfigScope scope, ModConfigSpec spec) {
+                                                  ConfigScope scope, ModConfigSpec... specs) {
         super(parent, scopeKey, titleKey);
         this.modId = modId;
         this.scope = scope;
-        this.spec = spec;
+        this.specs = List.of(specs);
         ConfigScreen.modID = modId;
         ConfigHelper.changes.clear();
     }
@@ -52,10 +53,33 @@ public abstract class AbstractDeclarativeConfigListScreen extends AbstractDeclar
 
     @Override
     protected boolean saveEdits() {
+        try {
+            var changedPaths = new LinkedHashMap<ModConfigSpec, List<String>>();
+            for (String path : ConfigHelper.changes.keySet()) {
+                var owners = specs.stream().filter(spec -> spec.getValues().contains(path)).toList();
+                if (owners.size() != 1) throw new IllegalStateException("Cannot determine config owner for " + path);
+                changedPaths.computeIfAbsent(owners.getFirst(), ignored -> new ArrayList<>()).add(path);
+            }
+            for (ModConfigSpec spec : specs) {
+                var paths = changedPaths.get(spec);
+                if (paths != null) saveSpec(spec, paths);
+            }
+        } catch (RuntimeException error) {
+            LOGGER.log(System.Logger.Level.ERROR, "Could not save config for " + modId, error);
+            setErrorMessage(UIText.of("ponderer.ui.mod_config.save_failed"));
+            return false;
+        }
+
+        clearStatusMessages();
+        rebuildListPreservingScroll();
+        return true;
+    }
+
+    private static void saveSpec(ModConfigSpec spec, List<String> paths) {
         var values = spec.getValues();
         var previousValues = new LinkedHashMap<ModConfigSpec.ConfigValue<Object>, Object>();
         try {
-            for (String path : ConfigHelper.changes.keySet()) {
+            for (String path : paths) {
                 ModConfigSpec.ConfigValue<Object> value = values.get(path);
                 previousValues.put(value, value.get());
                 value.set(ConfigHelper.getValue(path, value));
@@ -63,23 +87,20 @@ public abstract class AbstractDeclarativeConfigListScreen extends AbstractDeclar
             spec.save();
         } catch (RuntimeException error) {
             previousValues.forEach(ModConfigSpec.ConfigValue::set);
-            LOGGER.log(System.Logger.Level.ERROR, "Could not save config for " + modId, error);
-            setErrorMessage(UIText.of("ponderer.ui.mod_config.save_failed"));
-            return false;
+            throw error;
         }
 
         // A reload listener can restore the old values when it cannot persist the change.
-        for (String path : ConfigHelper.changes.keySet()) {
+        boolean savedAll = true;
+        for (String path : paths) {
             ModConfigSpec.ConfigValue<Object> value = values.get(path);
-            if (!Objects.equals(value.get(), ConfigHelper.getValue(path, value))) {
-                setErrorMessage(UIText.of("ponderer.ui.mod_config.save_failed"));
-                return false;
+            if (Objects.equals(value.get(), ConfigHelper.getValue(path, value))) {
+                ConfigHelper.changes.remove(path);
+            } else {
+                savedAll = false;
             }
         }
-        ConfigHelper.changes.clear();
-        clearStatusMessages();
-        rebuildListPreservingScroll();
-        return true;
+        if (!savedAll) throw new IllegalStateException("A reload listener rejected one or more config changes");
     }
 
     @Override

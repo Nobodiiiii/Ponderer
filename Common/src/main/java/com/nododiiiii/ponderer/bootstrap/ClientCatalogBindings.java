@@ -11,7 +11,7 @@ public final class ClientCatalogBindings {
     private static AutoCloseable input;
     private static AutoCloseable player;
     private static AutoCloseable menus;
-    private static AutoCloseable preferences;
+    private static AutoCloseable settings;
     private static com.nododiiiii.ponderer.editor.api.EditorModule editor;
     private ClientCatalogBindings() {}
     public static void install() {
@@ -20,15 +20,12 @@ public final class ClientCatalogBindings {
         if (sync == null) sync = new com.nododiiiii.ponderer.sync.client.SyncClientModule(
             com.nododiiiii.ponderer.application.SceneRefreshCoordinator::refresh);
         if (player == null) player = com.nododiiiii.ponderer.runtime.api.RuntimeFeatures.requestPlayerEnhancements("ponderer");
+        if (settings == null) settings = com.nododiiiii.ponderer.runtime.api.PlaybackUiExtensions.installSettingsOpener(
+            com.nododiiiii.ponderer.application.ui.FunctionScreen::openFromPonder);
         if (com.nododiiiii.ponderer.runtime.api.RuntimeFeatures.interfacesEnabled() && menus == null) menus = com.nododiiiii.ponderer.runtime.interfaces.InterfaceExtensions.installMenus(
             new com.nododiiiii.ponderer.compat.ae2.RuntimeAe2Menus());
         if (com.nododiiiii.ponderer.bootstrap.launch.ProductFeatures.enabled(com.nododiiiii.ponderer.bootstrap.launch.ProductFeature.EDITOR) && editor == null)
             editor = new com.nododiiiii.ponderer.editor.api.EditorModule(new com.nododiiiii.ponderer.compat.jei.EditorJeiIngredients());
-        if (preferences == null) preferences = com.nododiiiii.ponderer.runtime.api.PlaybackPreferences.install(
-            () -> com.nododiiiii.ponderer.Config.DEFAULT_TEXT_PROGRESS.get(), value -> {
-                com.nododiiiii.ponderer.Config.DEFAULT_TEXT_PROGRESS.set(value);
-                com.nododiiiii.ponderer.Config.DEFAULT_TEXT_PROGRESS.save();
-            });
         if (input == null) input = com.nododiiiii.ponderer.runtime.interfaces.InterfaceExtensions.installIngredients(
             new com.nododiiiii.ponderer.compat.jei.RuntimeJeiIngredients());
         if (syncUpdates == null) syncUpdates = com.nododiiiii.ponderer.sync.client.SyncClientEvents.onUpdatesChanged(() -> {
@@ -66,14 +63,14 @@ public final class ClientCatalogBindings {
         stopSync();
         RuntimeException failure = null;
         try { stopEditor(); } catch (RuntimeException error) { failure = error; }
-        for (AutoCloseable binding : new AutoCloseable[]{projector, input, player, menus, preferences, syncUpdates, feedback}) {
+        for (AutoCloseable binding : new AutoCloseable[]{projector, input, player, menus, settings, syncUpdates, feedback}) {
             if (binding == null) continue;
             try { binding.close(); } catch (Exception error) {
                 if (failure == null) failure = new IllegalStateException("Failed to close client binding");
                 failure.addSuppressed(error);
             }
         }
-        projector = input = player = menus = preferences = syncUpdates = feedback = null;
+        projector = input = player = menus = settings = syncUpdates = feedback = null;
         com.nododiiiii.ponderer.features.blueprint.BlueprintHandler.installPrompt(() -> {});
         try { resetConnection(); } catch (RuntimeException error) {
             if (failure == null) failure = error;

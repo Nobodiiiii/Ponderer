@@ -5,6 +5,8 @@ import com.nododiiiii.ponderer.runtime.api.PlaybackPreferences;
 import com.nododiiiii.ponderer.runtime.api.PlaybackInputLocks;
 import com.nododiiiii.ponderer.runtime.api.PlaybackUiExtensions;
 import com.nododiiiii.ponderer.runtime.api.PonderSceneViewOffsetAccess;
+import com.nododiiiii.ponderer.runtime.api.RuntimeFeature;
+import com.nododiiiii.ponderer.runtime.api.RuntimeFeatures;
 import com.nododiiiii.ponderer.runtime.api.RuntimeOption;
 import com.nododiiiii.ponderer.runtime.config.RuntimeClientConfig;
 import com.nododiiiii.ponderer.runtime.viewer.PonderRuntimeZLayers;
@@ -16,16 +18,19 @@ import com.nododiiiii.ponderer.runtime.viewer.PonderFreePreview;
 import com.nododiiiii.ponderer.runtime.viewer.PonderPreviewOptions;
 import com.nododiiiii.ponderer.runtime.viewer.PonderZoomSlider;
 
+import net.createmod.catnip.animation.LerpedFloat;
+import net.createmod.catnip.gui.element.BoxElement;
 import net.createmod.ponder.foundation.PonderScene;
 import net.createmod.ponder.foundation.ui.AbstractPonderScreen;
 import net.createmod.ponder.foundation.ui.PonderButton;
 import net.createmod.ponder.foundation.ui.PonderUI;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.Renderable;
-import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Renderable;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import org.lwjgl.glfw.GLFW;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -41,11 +46,23 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(value = PonderUI.class, priority = 1100)
 public abstract class PonderUIMixin extends AbstractPonderScreen implements PonderUiZoomAccess, PonderUiPreviewAccess, com.nododiiiii.ponderer.runtime.viewer.PonderUiFeaturesAccess {
 
+    @Shadow(remap = false)
+    private PonderButton scan;
+
+    @Shadow(remap = false) @Final
+    private LerpedFloat fadeIn;
+
+    @Unique
+    private static final ResourceLocation ponderer$settingsIcon =
+        ResourceLocation.fromNamespaceAndPath("pondererlib", "textures/gui/settings.png");
+    @Unique
+    private PonderButton ponderer$settingsButton;
+
     @Unique private boolean ponderer$enhanced;
     @Override public boolean ponderer$playerEnhanced() { return ponderer$enhanced; }
     @Inject(method = "init", at = @At("HEAD"))
     private void ponderer$capturePlayerPolicy(CallbackInfo ci) {
-        ponderer$enhanced = com.nododiiiii.ponderer.runtime.api.RuntimeFeatures.playerEnabled();
+        ponderer$enhanced = RuntimeFeatures.playerEnabled();
         if (!ponderer$enhanced) {
             if (ponderer$freePreview != null) ponderer$freePreview.stop();
             ponderer$zoomSlider = null;
@@ -105,17 +122,18 @@ public abstract class PonderUIMixin extends AbstractPonderScreen implements Pond
     }
 
     @Inject(method = "init", at = @At("TAIL"))
-    private void ponderer$addPlaybackWidgets(CallbackInfo ci) {
+    private void ponderer$addPonderWidgets(CallbackInfo ci) {
+        ponderer$addSettingsButton();
         if (!ponderer$enhanced) return;
         PonderUI self = (PonderUI) (Object) this;
         ponderer$zoomSlider = null;
         if (ponderer$freePreview != null) ponderer$freePreview.clearButtons();
         if (!RuntimeClientConfig.previewDisabledForSession() && RuntimeOption.ZOOM_SLIDER.enabled())
-            ponderer$zoomSlider = addRenderableWidget(new PonderZoomSlider(self));
+            ponderer$zoomSlider = addWidget(new PonderZoomSlider(self));
         if (PonderFreePreview.enabled()) {
             var preview = ponderer$getFreePreview();
-            addRenderableWidget(preview.createButton(ponderer$zoomSlider));
-            addRenderableWidget(preview.createOptionsButton(() -> ponderer$openPreviewOptions(self)));
+            addWidget(preview.createButton(ponderer$zoomSlider));
+            addWidget(preview.createOptionsButton(() -> ponderer$openPreviewOptions(self)));
         }
         ponderer$refreshPreviewControls();
         if (!RuntimeOption.TEXT_PROGRESS_PANEL.enabled()) return;
@@ -124,7 +142,7 @@ public abstract class PonderUIMixin extends AbstractPonderScreen implements Pond
             textList.setPanelVisible(ponderer$textList.isPanelVisible());
         }
         ponderer$textList = textList;
-        addRenderableWidget(textList);
+        addWidget(textList);
 
         // Hijack the Create "comfy reading" button (slowMode): repurpose it as
         // the text-progress panel toggle.
@@ -134,6 +152,33 @@ public abstract class PonderUIMixin extends AbstractPonderScreen implements Pond
             slowMode.withCallback(textList::togglePanel);
         }
 
+    }
+
+    @Unique
+    private void ponderer$addSettingsButton() {
+        int gap = 8;
+        int x = backTrack == null ? 31 : backTrack.getX() + backTrack.getWidth() + gap;
+        int y = backTrack == null ? height - 51 : backTrack.getY();
+
+        PonderButton button = new PonderButton(x, y);
+        button.showing(PonderUIMixin::ponderer$renderSettingsIcon);
+        button
+            .withCustomBackground(BoxElement.COLOR_BACKGROUND_FLAT)
+            .enableFade(0, 5)
+            .fade(1)
+            .withCallback(() -> PlaybackUiExtensions.openSettings(this));
+        button.setMessage(Component.translatable("ponderer.ui.settings"));
+        ponderer$settingsButton = addRenderableWidget(button);
+
+        int firstFreeX = x + button.getWidth() + gap;
+        if (scan.getX() < firstFreeX) {
+            scan.setX(firstFreeX);
+        }
+    }
+
+    @Unique
+    private static void ponderer$renderSettingsIcon(GuiGraphics graphics, int x, int y) {
+        graphics.blit(ponderer$settingsIcon, x, y, 0, 0, 16, 16, 16, 16);
     }
 
     @Unique
@@ -165,18 +210,13 @@ public abstract class PonderUIMixin extends AbstractPonderScreen implements Pond
 
     @Inject(method = "renderWindow", at = @At("TAIL"))
     private void ponderer$renderWidgetsOnTop(GuiGraphics graphics, int mouseX, int mouseY, float partialTicks, CallbackInfo ci) {
-        if (!ponderer$enhanced) return;
-        if (RuntimeOption.PLAYER_DEPTH_FIX.enabled()) {
-            graphics.pose().pushPose();
-            graphics.pose().translate(0, 0, PonderRuntimeZLayers.PONDER_BUTTON_LAYER);
-            // Draw widgets above the depth envelope of the raised scene.
-            for (GuiEventListener child : this.children()) {
-                if (child instanceof Renderable renderable)
-                    renderable.render(graphics, mouseX, mouseY, partialTicks);
-            }
-            graphics.pose().popPose();
+        if (!ponderer$enhanced || !RuntimeOption.PLAYER_DEPTH_FIX.enabled()) return;
+        graphics.pose().pushPose();
+        graphics.pose().translate(0, 0, PonderRuntimeZLayers.PONDER_BUTTON_LAYER);
+        for (Renderable widget : getRenderables()) {
+            widget.render(graphics, mouseX, mouseY, partialTicks);
         }
-        if (ponderer$freePreview != null) ponderer$freePreview.renderButtonTooltip(graphics, mouseX, mouseY);
+        graphics.pose().popPose();
     }
 
     @Inject(method = "renderWindow", at = @At("HEAD"))
@@ -216,9 +256,28 @@ public abstract class PonderUIMixin extends AbstractPonderScreen implements Pond
     @Inject(method = "renderWidgets", at = @At("HEAD"))
     private void ponderer$liftRenderWidgetsAboveScene(GuiGraphics graphics, int mouseX, int mouseY,
             float partialTicks, CallbackInfo ci) {
-        if (!ponderer$enhanced || !RuntimeOption.PLAYER_DEPTH_FIX.enabled()) return;
+        if (!ponderer$enhanced) return;
+        boolean depthFix = RuntimeOption.PLAYER_DEPTH_FIX.enabled();
+        ponderer$renderWidgetsBelowSceneText(graphics, mouseX, mouseY, partialTicks, depthFix);
+        if (depthFix) {
+            graphics.pose().pushPose();
+            graphics.pose().translate(0, 0, PonderRuntimeZLayers.PONDER_TEXT_BASELINE_LAYER);
+        }
+    }
+
+    @Unique
+    private void ponderer$renderWidgetsBelowSceneText(GuiGraphics graphics, int mouseX, int mouseY,
+            float partialTicks, boolean depthFix) {
+        // These widgets are registered for input only so neither later widget pass redraws them.
         graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, PonderRuntimeZLayers.PONDER_TEXT_BASELINE_LAYER);
+        if (depthFix) graphics.pose().translate(0, 0, PonderRuntimeZLayers.PONDER_UNDERLAY_LAYER);
+        if (ponderer$zoomSlider != null) ponderer$zoomSlider.render(graphics, mouseX, mouseY, partialTicks);
+        if (ponderer$freePreview != null) {
+            ponderer$freePreview.renderControls(graphics, mouseX, mouseY, partialTicks, fadeIn.getValue(partialTicks));
+        }
+        if (ponderer$textList != null) ponderer$textList.render(graphics, mouseX, mouseY, partialTicks);
+        graphics.flush();
+        graphics.pose().popPose();
     }
 
     @Inject(method = "renderWidgets", at = @At("RETURN"))
@@ -285,14 +344,19 @@ public abstract class PonderUIMixin extends AbstractPonderScreen implements Pond
         }
     }
 
-    /**
-     * Add the default-toggle hint between the Comfy Reading button and its
-     * label, and append our edit button's label to the shared tooltip strip.
-     */
     @Inject(method = "renderHoverTooltips", at = @At("TAIL"))
-    private void ponderer$renderEditButtonTooltip(GuiGraphics graphics, int tooltipColor, CallbackInfo ci) {
-        if (!ponderer$enhanced || ponderer$textList == null) return;
+    private void ponderer$renderExtraTooltips(GuiGraphics graphics, int tooltipColor, CallbackInfo ci) {
         int tooltipY = this.height - 16;
+        PonderButton settings = ponderer$settingsButton;
+        if (settings != null && settings.isHoveredOrFocused()) {
+            graphics.pose().pushPose();
+            graphics.pose().translate(0, 0, 500);
+            graphics.drawCenteredString(font, settings.getMessage(), settings.getX() + settings.getWidth() / 2,
+                tooltipY, tooltipColor);
+            graphics.pose().popPose();
+        }
+
+        if (!ponderer$enhanced || ponderer$textList == null) return;
         PonderButton slowMode = ((PonderUIAccessor) this).ponderer$getSlowMode();
         if (slowMode != null && slowMode.isVisible() && slowMode.isHoveredOrFocused()) {
             Component hint = Component.translatable(PlaybackPreferences.textProgress()
@@ -305,7 +369,7 @@ public abstract class PonderUIMixin extends AbstractPonderScreen implements Pond
     }
 
     private static void ponderer$resetCustomView(PonderScene scene) {
-        if (!(scene instanceof PonderSceneViewOffsetAccess viewOffset)) {
+        if (!RuntimeFeatures.enabled(RuntimeFeature.PLAYER) || !(scene instanceof PonderSceneViewOffsetAccess viewOffset)) {
             return;
         }
         viewOffset.ponderer$resetViewOffset();

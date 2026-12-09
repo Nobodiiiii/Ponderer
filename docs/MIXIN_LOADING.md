@@ -15,11 +15,11 @@ features=core,view,interfaces
 
 纯资源内容不需要 Java 声明：插件检查模组中的 `assets/<namespace>/ponderer/content/*.json` 和其引用的场景，推导所需能力；同时检查 `options.txt` 已选中的本地目录/ZIP 资源包。声明与场景数据可以分属不同包；同一引用的不同资源贡献取能力并集，避免覆盖包漏装注入。普通资源重载仍有效；运行中首次加入需要额外 Mixin 的内容，应声明需求或设对应能力为 ON 后重启。缺少能力的场景给出不可用诊断，不尝试晚安装注入。
 
-完整 Ponderer 声明自身模块需求。Lib 单独安装、没有场景或宿主声明且所有策略为 AUTO 时，不应用任何本项目 Mixin。Java + Lib 导出把所需能力并集写入 `META-INF/pondererlib.features/ponderer_export.properties`，部分导出保留未选场景的需求，转 Support 时删除生成声明。旧导出清单缺少需求字段时保守保留运行能力，再次完整导出后精确收敛。
+完整 Ponderer 声明自身模块需求。Lib 单独安装、没有场景或宿主声明且所有策略为 AUTO 时，仅应用提供设置按钮的 `PonderUIMixin`。Java + Lib 导出把所需能力并集写入 `META-INF/pondererlib.features/ponderer_export.properties`，部分导出保留未选场景的需求，转 Support 时删除生成声明。旧导出清单缺少需求字段时保守保留运行能力，再次完整导出后精确收敛。
 
 ## 策略和依赖
 
-在 Catnip 的其他模组列表中搜索 `pondererlib`，打开 **Ponderer Lib → Client Config**，即可编辑启动模块和功能子项。每次启动时，Lib 将启动文件里保存的设置载入标准客户端配置 `config/pondererlib-client.toml`。模块开关缺省为 `AUTO`。在界面中确认保存后，Lib 把改动的开关写回启动文件，下次启动游戏时生效。
+思索界面左下角的齿轮在完整 Ponderer 中打开 V 菜单，仅安装 Lib 时打开 Catnip 的 Ponderer Lib 配置。也可以在 Catnip 的其他模组列表中搜索 `pondererlib`，打开 **Ponderer Lib → Client Config** 编辑启动模块和功能子项。每次启动时，Lib 将启动文件里保存的设置载入标准客户端配置 `config/pondererlib-client.toml`。模块开关缺省为 `AUTO`。在界面中确认保存后，Lib 把改动的开关写回启动文件，下次启动游戏时生效。
 
 也可以直接编辑游戏目录下的 `config/pondererlib.properties`，或用 `-Dpondererlib.config=<文件>` 指定路径。`-Dpondererlib.<能力>=OFF` 可以覆盖对应开关。`features=core,view` 或 `-Dpondererlib.features=core,view` 可以补充启动需求。
 
@@ -36,7 +36,7 @@ timeline_options.drag_seek=false
 | Timeline Options / `timeline_options.` | 点击任意位置跳转 `click_seek`、拖动定位 `drag_seek`、关键帧吸附 `snap`、拖动提示 `drag_hint`。拖动提示依赖拖动定位 |
 | 修复 | 场景深度修复 `player_options.depth_fix`、镜头朝向 `core_options.camera_facing`、半透明区段绘制顺序 `core_options.translucent_sections` |
 
-旋转、平移、滚轮缩放和物品悬浮提示随自由预览启用。Ponderer 的 Lib 功能开关页在「修复」分组中显示三项修复，在页尾显示启动模块。
+旋转、平移、滚轮缩放和物品悬浮提示随自由预览启用。`pondererlib-client.toml` 与 Ponderer 通用设置都将 Lib 选项分为播放器选项 `[player_options]`、时间线选项 `[timeline_options]`、修复 `[fixes]` 和启动模块 `[startup_modules]`。旧的 `pondererlib.properties` 设置和 JVM 参数仍然有效。「默认打开文本进度条」保存在 Lib 的客户端配置中，也可右键点击舒适阅读按钮修改。
 
 - AUTO：只有宿主/内容申请，或其他已申请能力依赖它时才安装。
 - ON：主动申请该组及依赖。
@@ -55,7 +55,7 @@ timeline_options.drag_seek=false
 | render_cache | core | 区块渲染缓存记录；与区块空保护分离 |
 | shader_lights | 无 | 通用渲染灯光状态访问器 |
 | detached_rendering | view、text、render_cache、shader_lights | Fabric 帧时间桥接、文字/输入访问器 |
-| ui_extensions | core | 独立键盘扩展桥接；有 player 时复用其入口，两种入口不同时应用 |
+| ui_extensions | core | 通过 `PonderUIMixin` 分发已注册的键盘扩展 |
 
 `application`、`editor`、`feedback` 仅属于本体，配置文件为 `config/ponderer.properties`，支持 AUTO、ON、OFF（安装本体时 AUTO 默认申请）。可用 `-Dponderer.<开关>=OFF` 覆盖，`-Dponderer.config=<文件>` 指定配置文件。优先级为新 JVM 参数、新配置文件、旧 JVM 参数、旧 Lib 配置文件；旧 `pondererlib.application/editor/feedback` 参数和 Lib 配置中的同名键继续由本体读取。旧全局 `features` 列表中的这三个名称在安装本体时仍可识别。只安装 Lib 时不提供这些产品能力。
 
@@ -67,7 +67,7 @@ timeline_options.drag_seek=false
 
 本体 OFF 只移除本体需求，不撤销其他宿主需求。Lib 的 OFF 仍优先：禁用本体模块的必要通用能力也会使该模块不可用。`application=OFF` 会同时关闭 editor，不能据此将完整产品当成可正常使用的纯运行库。
 
-播放器还有运行时激活层：启动声明让 Mixin 可用，普通客户端初始化时调用 `RuntimeFeatures.requestPlayerEnhancements(owner)` 才激活 AUTO 播放增强；多个申请独立释放。未声明且被裁剪时申请会给出重启提示，显式 OFF 优先。已打开屏幕在初始化时固定激活状态。
+客户端始终应用 `PonderUIMixin` 来提供设置入口。播放增强仍按播放器策略激活，普通客户端初始化时调用 `RuntimeFeatures.requestPlayerEnhancements(owner)` 才激活 AUTO 播放增强。多个申请独立释放。未声明且被裁剪时申请会给出重启提示，显式 OFF 优先。已打开屏幕在初始化时固定激活状态。
 
 编辑器的离屏预览不调用完整 `PonderUI.init()`，通过 `PonderProgressBarAccess` 单独启用进度条的点击、拖动、吸附和提示。进度条 Mixin 跟随通用 timeline 能力，本体 editor 申请该能力；player=OFF 不影响编辑器时间线，也不会因此为普通 Ponder 屏幕启用播放器增强。
 

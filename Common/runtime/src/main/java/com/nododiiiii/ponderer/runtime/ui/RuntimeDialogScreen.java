@@ -28,10 +28,7 @@ import java.util.function.Consumer;
 
 public class RuntimeDialogScreen extends AbstractSimiScreen {
 
-    private static final int BUTTON_HEIGHT = 24;
-    private static final int BUTTON_GAP = 4;
     private static final int MAX_TEXT_WIDTH = 300;
-    private static final int MIN_BUTTON_WIDTH = 78;
 
     private final Screen source;
     private final List<Component> titleLines;
@@ -83,11 +80,21 @@ public class RuntimeDialogScreen extends AbstractSimiScreen {
     protected void init() {
         super.init();
 
+        // Match Catnip's ConfirmationScreen for three-action prompts, with room for custom labels.
+        boolean useConfirmationStyle = buttons.size() == 3;
+        boolean sectionHeader = hasSectionHeader();
+        int buttonHeight = useConfirmationStyle ? 16 : 24;
+        int buttonGap = useConfirmationStyle ? 12 : 4;
+        int minButtonWidth = useConfirmationStyle ? 70 : 78;
+        int labelPadding = useConfirmationStyle ? 8 : 20;
+        int panelPadding = useConfirmationStyle ? 19 : 11;
+
         text.clear();
         textWidth = Math.min(MAX_TEXT_WIDTH, Math.max(1, width - 28));
 
         for (Component line : titleLines) {
-            addWrappedText(line.copy().withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD), true);
+            Component title = useConfirmationStyle ? line : line.copy().withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD);
+            addWrappedText(title, true);
         }
         titleHeight = text.size() * (font.lineHeight + 1);
         for (Component line : bodyLines) {
@@ -96,48 +103,57 @@ public class RuntimeDialogScreen extends AbstractSimiScreen {
 
         List<Integer> buttonWidths = new ArrayList<>();
         int availableWidth = Math.max(1, width - 28);
-        int totalButtonWidth = Math.max(0, buttons.size() - 1) * BUTTON_GAP;
+        int totalButtonWidth = Math.max(0, buttons.size() - 1) * buttonGap;
         for (Button button : buttons) {
-            int buttonWidth = Math.min(availableWidth, Math.max(MIN_BUTTON_WIDTH, font.width(button.label()) + 20));
+            int buttonWidth = Math.min(availableWidth, Math.max(minButtonWidth, font.width(button.label()) + labelPadding));
             buttonWidths.add(buttonWidth);
             totalButtonWidth += buttonWidth;
         }
         boolean stackedButtons = totalButtonWidth > availableWidth;
-        int buttonAreaHeight = stackedButtons ? buttons.size() * (BUTTON_HEIGHT + BUTTON_GAP) - BUTTON_GAP : BUTTON_HEIGHT;
+        int buttonAreaHeight = stackedButtons ? buttons.size() * (buttonHeight + buttonGap) - buttonGap : buttonHeight;
 
         bodyHeight = text.size() * (font.lineHeight + 1) - titleHeight;
+        if (sectionHeader) {
+            titleHeight += SectionHeaderStyle.TEXT_LINE_GAP + SectionHeaderStyle.BOTTOM_PADDING;
+        }
         bodyViewportHeight = Math.min(bodyHeight,
-            Math.max(font.lineHeight + 1, height - titleHeight - buttonAreaHeight - 24));
+            Math.max(font.lineHeight + 1, height - titleHeight - buttonAreaHeight - panelPadding - 13));
         bodyScroll = Math.clamp(bodyScroll, 0, maxBodyScroll());
         textHeight = titleHeight + bodyViewportHeight + 4;
 
-        x = (width - textWidth) / 2;
-        y = Math.max(5, (height - textHeight - buttonAreaHeight - 8) / 2);
+        x = (width - textWidth) / 2 - (useConfirmationStyle ? 2 : 0);
+        y = Math.max(5, (height - textHeight - buttonAreaHeight - (useConfirmationStyle ? 16 : 8)) / 2);
 
         int buttonX = x + textWidth / 2 - totalButtonWidth / 2;
-        int buttonY = y + textHeight + 2;
+        int buttonY = y + textHeight + (useConfirmationStyle ? 6 : 2);
         for (int i = 0; i < buttons.size(); i++) {
             int buttonWidth = buttonWidths.get(i);
             if (stackedButtons) buttonX = (width - buttonWidth) / 2;
             Button spec = buttons.get(i);
-            BoxWidget widget = new BoundedBoxWidget(buttonX, buttonY, buttonWidth, BUTTON_HEIGHT)
-                .withCallback(() -> spec.action().accept(this));
+            BoxWidget widget = useConfirmationStyle
+                ? new BoxWidget(buttonX, buttonY, buttonWidth, buttonHeight)
+                : new BoundedBoxWidget(buttonX, buttonY, buttonWidth, buttonHeight);
+            widget.withCallback(() -> spec.action().accept(this));
             TextStencilElement textElement = new TextStencilElement(font, spec.label().copy()).centered(true, true);
             widget.showingElement(textElement.withElementRenderer(BoxWidget.gradientFactory.apply(widget)));
             addRenderableWidget(widget);
-            if (stackedButtons) buttonY += BUTTON_HEIGHT + BUTTON_GAP;
-            else buttonX += buttonWidth + BUTTON_GAP;
+            if (stackedButtons) buttonY += buttonHeight + buttonGap;
+            else buttonX += buttonWidth + buttonGap;
         }
 
         textBackground = new BoxElement()
             .withBackground(BoxElement.COLOR_BACKGROUND_FLAT)
             .gradientBorder(AbstractSimiWidget.COLOR_DISABLED)
-            .withBounds(width + 10, textHeight + buttonAreaHeight + 11)
+            .withBounds(width + 10, textHeight + buttonAreaHeight + panelPadding)
             .at(-5, y - 5);
 
-        if (text.size() == 1) {
+        if (text.size() == 1 && !sectionHeader) {
             x = (width - font.width(text.get(0).text())) / 2;
         }
+    }
+
+    private boolean hasSectionHeader() {
+        return buttons.size() == 3 && !titleLines.isEmpty();
     }
 
     private void addWrappedText(Component line, boolean title) {
@@ -205,6 +221,8 @@ public class RuntimeDialogScreen extends AbstractSimiScreen {
         textBackground.render(graphics);
         int offset = font.lineHeight + 1;
         int lineY = y;
+        boolean sectionHeader = hasSectionHeader();
+        int titleColor = sectionHeader ? SectionHeaderStyle.TEXT_COLOR : 0xeaeaea;
 
         PoseStack poseStack = graphics.pose();
         poseStack.pushPose();
@@ -213,9 +231,13 @@ public class RuntimeDialogScreen extends AbstractSimiScreen {
         for (DialogTextLine line : text) {
             if (line.title()) {
                 FormattedCharSequence orderedLine = Language.getInstance().getVisualOrder(line.text());
-                graphics.drawString(font, orderedLine, x, lineY, 0xffff55, false);
+                graphics.drawString(font, orderedLine, x, lineY, titleColor, sectionHeader);
                 lineY += offset;
             }
+        }
+        if (sectionHeader) {
+            int dividerY = y + titleHeight - SectionHeaderStyle.BOTTOM_PADDING - 1;
+            SectionHeaderStyle.renderDivider(graphics, x, x + textWidth, dividerY);
         }
 
         if (maxBodyScroll() > 0)

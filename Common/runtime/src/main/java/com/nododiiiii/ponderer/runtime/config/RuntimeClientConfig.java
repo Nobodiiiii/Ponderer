@@ -16,15 +16,70 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 
 /** Client preferences and a TOML editor for the startup policies read by the Mixin plugin. */
 public final class RuntimeClientConfig {
+    public enum Section {
+        PLAYER_OPTIONS("player_options", "Player Options / 播放器选项"),
+        TIMELINE_OPTIONS("timeline_options", "Timeline Options / 时间线选项"),
+        FIXES("fixes", "Fixes / 修复"),
+        STARTUP_MODULES("startup_modules", "Startup Modules / 启动模块");
+
+        private final String key;
+        private final String comment;
+
+        Section(String key, String comment) {
+            this.key = key;
+            this.comment = comment;
+        }
+
+        public String key() {
+            return key;
+        }
+
+        public List<RuntimeOption> options() {
+            return RuntimeOption.configurableOptions().stream()
+                .filter(option -> forOption(option) == this)
+                .toList();
+        }
+
+        private static Section forOption(RuntimeOption option) {
+            return switch (option) {
+                case PLAYER_DEPTH_FIX, CAMERA_FACING, TRANSLUCENT_SECTIONS -> FIXES;
+                case TIMELINE_CLICK_SEEK, TIMELINE_DRAG_SEEK, TIMELINE_SNAP, TIMELINE_DRAG_HINT -> TIMELINE_OPTIONS;
+                default -> PLAYER_OPTIONS;
+            };
+        }
+    }
+
     private static final System.Logger LOGGER = System.getLogger("PondererLib/Config");
     private static final List<Setting<?>> SETTINGS = new ArrayList<>();
     private static final Map<RuntimeOption, Setting<Boolean>> OPTIONS = new EnumMap<>(RuntimeOption.class);
     public static final ModConfigSpec.BooleanValue HIDE_PREVIEW_CONTROLS;
+    public static final ModConfigSpec.BooleanValue DEFAULT_TEXT_PROGRESS;
     private static volatile boolean previewDisabledForSession;
     public static final ModConfigSpec SPEC;
 
     static {
         var builder = new ModConfigSpec.Builder();
+        builder.comment(Section.PLAYER_OPTIONS.comment).push(Section.PLAYER_OPTIONS.key());
+        HIDE_PREVIEW_CONTROLS = builder.comment(
+                "Hide the pause and options buttons and the zoom slider. Preview shortcuts still work. No restart required.",
+                "隐藏暂停按钮、选项按钮和缩放条。自由预览快捷键仍可使用，无需重启。")
+            .translation("ponderer.ui.preview.config.hide_controls")
+            .define("hide_preview_controls", false);
+        DEFAULT_TEXT_PROGRESS = builder.comment(
+                "Show the text progress panel by default when opening Ponder.",
+                "Right-click the Comfy Reading button to change and save this preference.")
+            .translation("ponderer.ui.mod_config.default_text_progress")
+            .define("default_text_progress", false);
+        defineOptions(builder, Section.PLAYER_OPTIONS);
+        builder.pop();
+
+        for (Section section : List.of(Section.TIMELINE_OPTIONS, Section.FIXES)) {
+            builder.comment(section.comment).push(section.key());
+            defineOptions(builder, section);
+            builder.pop();
+        }
+
+        builder.comment(Section.STARTUP_MODULES.comment).push(Section.STARTUP_MODULES.key());
         for (RuntimeFeature feature : RuntimeFeature.values()) {
             var value = builder.comment(description(feature),
                 "AUTO: enable when needed. ON: request at startup. OFF: disable this feature and its dependents.",
@@ -32,24 +87,50 @@ public final class RuntimeClientConfig {
                 "[@cui:RequiresReload:client]").defineEnum(feature.key(), Policy.AUTO);
             SETTINGS.add(new Setting<>(feature.key(), value, Policy::parse));
         }
-        for (RuntimeOption option : RuntimeOption.configurableOptions()) {
-            var value = builder.comment(option.description(), "[@cui:RequiresReload:client]").define(option.key(), true);
-            var setting = new Setting<>(option.key(), value, RuntimeOption::parse);
-            OPTIONS.put(option, setting);
-            SETTINGS.add(setting);
-        }
-        HIDE_PREVIEW_CONTROLS = builder.comment(
-                "Hide the pause and options buttons and the zoom slider. Preview shortcuts still work. No restart required.",
-                "隐藏暂停按钮、选项按钮和缩放条。自由预览快捷键仍可使用，无需重启。")
-            .translation("ponderer.ui.preview.config.hide_controls")
-            .define("player_options.hide_preview_controls", false);
+        builder.pop();
         SPEC = builder.build();
     }
 
     private RuntimeClientConfig() {}
 
+    private static void defineOptions(ModConfigSpec.Builder builder, Section section) {
+        for (RuntimeOption option : section.options()) {
+            // Startup files and JVM overrides continue to use RuntimeOption.key().
+            String key = option.key();
+            String name = key.substring(key.indexOf('.') + 1);
+            var value = builder.comment(option.description(), "[@cui:RequiresReload:client]").define(name, true);
+            var setting = new Setting<>(key, value, RuntimeOption::parse);
+            OPTIONS.put(option, setting);
+            SETTINGS.add(setting);
+        }
+    }
+
+    public static ModConfigSpec.ConfigValue<Boolean> optionValue(RuntimeOption option) {
+        return OPTIONS.get(option).value;
+    }
+
+    public static ModConfigSpec.ConfigValue<Policy> featureValue(RuntimeFeature feature) {
+        return SPEC.getValues().get(List.of(Section.STARTUP_MODULES.key(), feature.key()));
+    }
+
     public static boolean previewControlsHidden() {
         return SPEC.isLoaded() && HIDE_PREVIEW_CONTROLS.getAsBoolean();
+    }
+
+    public static boolean defaultTextProgress() {
+        return SPEC.isLoaded() && DEFAULT_TEXT_PROGRESS.getAsBoolean();
+    }
+
+    public static void setDefaultTextProgress(boolean enabled) {
+        if (!SPEC.isLoaded()) return;
+        boolean previous = DEFAULT_TEXT_PROGRESS.getAsBoolean();
+        DEFAULT_TEXT_PROGRESS.set(enabled);
+        try {
+            SPEC.save();
+        } catch (RuntimeException error) {
+            DEFAULT_TEXT_PROGRESS.set(previous);
+            throw error;
+        }
     }
 
     public static boolean previewDisabledForSession() {
