@@ -24,6 +24,7 @@
   "ponderer.ui.playback.normal": "Normal speed",
   "ponderer.ui.playback.double": "Double speed",
   "ponderer.ui.playback.drag_hint": "Click to seek; hold to drag",
+  "ponderer.ui.playback.drag_only_hint": "Drag to seek",
   "ponderer.ui.text": "Text",
   "ponderer.ui.show_interface": "Show Interface",
   "ponderer.ui.show_interface.unavailable": "Interface unavailable",

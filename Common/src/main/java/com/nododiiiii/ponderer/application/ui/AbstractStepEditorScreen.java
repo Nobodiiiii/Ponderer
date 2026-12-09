@@ -311,7 +311,7 @@ public abstract class AbstractStepEditorScreen extends AbstractSceneEditorFormSc
         if (super.mouseClicked(mouseX, mouseY, button)) return true;
         if (!preview.mouseClicked(mouseX, mouseY, button)) return false;
         setFocused(null);
-        setDragging(button == 0);
+        setDragging(button == 0 && preview.isDragging(button));
         return true;
     }
 

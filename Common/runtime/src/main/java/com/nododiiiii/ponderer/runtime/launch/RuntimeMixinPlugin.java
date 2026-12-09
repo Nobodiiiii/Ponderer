@@ -2,6 +2,7 @@ package com.nododiiiii.ponderer.runtime.launch;
 
 import com.nododiiiii.ponderer.runtime.api.RuntimeFeatures;
 import com.nododiiiii.ponderer.runtime.api.RuntimeFeature;
+import com.nododiiiii.ponderer.runtime.api.RuntimeOption;
 import java.util.List;
 import java.util.Set;
 import org.objectweb.asm.tree.ClassNode;
@@ -16,9 +17,10 @@ public class RuntimeMixinPlugin implements IMixinConfigPlugin {
         String simple = mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1);
         if (simple.startsWith("Sandbox")) return enabled(RuntimeFeature.INTERFACES);
         return switch (simple) {
-            case "PonderUIMixin", "PonderPlaybackMixin",
-                 "LerpedFloatInterpolationMixin", "WorldSectionInterpolationMixin" -> enabled(RuntimeFeature.PLAYER);
-            case "PonderProgressBarMixin" -> enabled(RuntimeFeature.TIMELINE);
+            case "PonderUIMixin", "PonderPlaybackMixin" -> enabled(RuntimeFeature.PLAYER);
+            case "LerpedFloatInterpolationMixin" -> RuntimeOption.PLAYBACK_SPEED.enabled();
+            case "WorldSectionInterpolationMixin" -> RuntimeOption.PLAYBACK_SPEED.enabled() || RuntimeOption.FREE_PREVIEW.enabled();
+            case "PonderProgressBarMixin" -> RuntimeOption.TIMELINE_CLICK_SEEK.enabled() || RuntimeOption.TIMELINE_DRAG_SEEK.enabled();
             case "PonderSceneViewOffsetMixin", "SceneTransformOffsetMixin" -> enabled(RuntimeFeature.VIEW);
             case "PonderSceneTextIndexMixin" -> enabled(RuntimeFeature.TEXT);
             case "PonderUINbtMixin", "PonderUINbtMixinFabric", "PonderSceneRegistryNbtMixin",
@@ -27,7 +29,9 @@ public class RuntimeMixinPlugin implements IMixinConfigPlugin {
             case "AnimationTickHolderMixin", "TextWindowElementAccessor", "InputWindowElementAccessor" -> enabled(RuntimeFeature.DETACHED_RENDERING);
             case "RenderSystemShaderLightsAccessor" -> enabled(RuntimeFeature.SHADER_LIGHTS);
             case "PlaybackUiExtensionMixin" -> enabled(RuntimeFeature.UI_EXTENSIONS) && !enabled(RuntimeFeature.PLAYER);
-            case "PonderLevelMixin", "PonderSceneCameraMixin", "PonderSceneLocalizedTextMixin", "PonderStructureSourceMixin", "WorldSectionElementImplMixin",
+            case "PonderSceneCameraMixin" -> RuntimeOption.CAMERA_FACING.enabled();
+            case "TranslucentSectionMixin" -> RuntimeOption.TRANSLUCENT_SECTIONS.enabled();
+            case "PonderLevelMixin", "PonderSceneLocalizedTextMixin", "PonderStructureSourceMixin", "WorldSectionElementImplMixin",
                  "PonderLevelModelDataMixin", "PonderSceneAccessor", "TickingInstructionAccessor", "PonderUIAccessor" -> enabled(RuntimeFeature.CORE);
             default -> throw new IllegalArgumentException("Missing startup feature rule for Mixin " + mixinClassName);
         };

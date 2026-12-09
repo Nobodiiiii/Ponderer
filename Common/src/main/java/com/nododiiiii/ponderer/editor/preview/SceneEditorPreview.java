@@ -20,6 +20,7 @@ import com.nododiiiii.ponderer.scene.DslScene;
 import com.nododiiiii.ponderer.runtime.render.PonderRenderCache;
 import com.nododiiiii.ponderer.runtime.api.PonderSceneViewOffsetAccess;
 import com.nododiiiii.ponderer.runtime.api.PlaybackExecutionContext;
+import com.nododiiiii.ponderer.runtime.api.RuntimeOption;
 import com.nododiiiii.ponderer.support.ui.ScreenTooltipBoxWidget;
 import net.createmod.catnip.animation.LerpedFloat;
 import net.createmod.catnip.gui.element.DelegatedStencilElement;
@@ -87,6 +88,7 @@ public final class SceneEditorPreview implements AutoCloseable {
     private double panX, panY;
     private int dragButton = -1;
     private boolean scrubbing;
+    private final Runnable onTimelineSeek;
     private long playbackTickStart = -1;
     private float frozenPartialTick = 1;
     private boolean textVisible = true;
@@ -105,6 +107,11 @@ public final class SceneEditorPreview implements AutoCloseable {
     private final AABBOutline pointPickBorderOutline = new AABBOutline(new AABB(0, 0, 0, 1, 1, 1));
 
     public SceneEditorPreview() {
+        this(() -> {});
+    }
+
+    public SceneEditorPreview(Runnable onTimelineSeek) {
+        this.onTimelineSeek = onTimelineSeek;
         com.nododiiiii.ponderer.editor.api.EditorResources.track(this);
         pointPickOutline.getParams().lineWidth(1 / 48f).colored(0xFFFFFF).disableLineNormals();
         pointPickBorderOutline.getParams().lineWidth(1 / 24f).colored(0x000000).disableLineNormals();
@@ -202,15 +209,7 @@ public final class SceneEditorPreview implements AutoCloseable {
             ponder = new PreviewPonderUI(compiled.scene(), compiled.playback());
             ponder.width = width;
             ponder.height = height;
-            PreviewPonderUI owner = ponder;
-            progressBar = new PonderProgressBar(owner, 0, 0, 1, 1) {
-                @Override public void onClick(double mouseX, double mouseY) {
-                    // The native seek skips an unchanged tick. Reset paused playback first so
-                    // clicking its current position (including the end) still restores later steps.
-                    if (owner.playback.isPreviewingStep()) owner.seekToTime(0);
-                    super.onClick(mouseX, mouseY);
-                }
-            };
+            progressBar = new PonderProgressBar(ponder, 0, 0, 1, 1);
             stepTicks = List.copyOf(compiled.stepTicks());
             seekStep(0);
             layoutProgressBar();
@@ -546,12 +545,11 @@ public final class SceneEditorPreview implements AutoCloseable {
         }
         if (resetButton.mouseClicked(mouseX, mouseY, button)) return true;
         if (progressBar.mouseClicked(mouseX, mouseY, button)) {
-            playing = false;
-            pendingListTick = -1;
-            scrubbing = true;
-            playbackTickStart = -1;
-            frozenPartialTick = 1;
-            progressBar.setFocused(true);
+            scrubbing = RuntimeOption.TIMELINE_DRAG_SEEK.enabled();
+            progressBar.setFocused(scrubbing);
+            if (RuntimeOption.TIMELINE_CLICK_SEEK.enabled() || ponder.getActiveScene().getKeyframeCount() > 0) {
+                finishTimelineSeek();
+            }
             return true;
         }
         if (containsModel(mouseX, mouseY) && !isOverControls(mouseX, mouseY) && (button == 0 || button == 1)) {
@@ -563,7 +561,9 @@ public final class SceneEditorPreview implements AutoCloseable {
 
     public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
         if (scrubbing && button == 0) {
-            return progressBar.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
+            if (!progressBar.mouseDragged(mouseX, mouseY, button, deltaX, deltaY)) return false;
+            if (deltaX != 0 || deltaY != 0) finishTimelineSeek();
+            return true;
         }
         if (dragButton != button) return false;
         if (button == 0) {
@@ -577,8 +577,20 @@ public final class SceneEditorPreview implements AutoCloseable {
         return true;
     }
 
+    private void finishTimelineSeek() {
+        playing = false;
+        pendingListTick = -1;
+        playbackTickStart = -1;
+        frozenPartialTick = 1;
+        onTimelineSeek.run();
+    }
+
+    public boolean isDragging(int button) {
+        return dragButton == button || (scrubbing && button == 0);
+    }
+
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        boolean consumed = dragButton == button || scrubbing && button == 0;
+        boolean consumed = isDragging(button);
         if (dragButton == button) dragButton = -1;
         if (scrubbing && button == 0) {
             progressBar.mouseReleased(mouseX, mouseY, button);

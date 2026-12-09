@@ -225,14 +225,16 @@ EditableScenes.customize(engine, document -> {
 
 ## 启动策略
 
-配置文件为游戏目录的 `config/pondererlib.properties`：
+Fabric 和 NeoForge 客户端均可在 Catnip 的其他模组列表中搜索 `pondererlib`，打开 **Ponderer Lib → Client Config** 修改启动开关。保存后重启游戏生效。也可以直接编辑游戏目录下的 `config/pondererlib.properties`，例如将播放器设为按需启用并关闭界面沙盒。
 
 ```properties
 player=AUTO
-interfaces=AUTO
+interfaces=OFF
 ```
 
-也可用 `-Dpondererlib.player=OFF`、`-Dpondererlib.interfaces=OFF` 覆盖，或用 `-Dpondererlib.config=<路径>` 指定配置文件。配置在启动时读取，需要重启。
+播放器、时间线和核心渲染还提供独立的子项。例如 `player_options.speed=false` 关闭倍速控制，`timeline_options.drag_seek=false` 关闭进度条拖动。完整键名见 [Mixin 按需加载](MIXIN_LOADING.md#策略和依赖)。
+
+启动参数 `-Dpondererlib.player=OFF`、`-Dpondererlib.interfaces=OFF` 可覆盖对应开关。`-Dpondererlib.config=<路径>` 可指定启动文件。
 
 - 播放器 AUTO：存在至少一个 `RuntimeFeatures.requestPlayerEnhancements(owner)` 申请时启用。Ponderer 申请，导出内容默认不申请。多个申请独立关闭，用户 ON/OFF 优先。单个已打开屏幕在初始化时固定策略，避免中途改变申请导致渲染状态失衡。
 - 所有 Mixin 现按启动能力分组：AUTO 没有需求时不应用，ON 请求该组及依赖，OFF 排除该组和依赖它的组。完整产品、Java 导出与资源内容在启动时提供需求，手写 Java 宿主需要声明后才能在客户端初始化时申请播放器。
@@ -240,7 +242,7 @@ interfaces=AUTO
 - 全量分组、声明方式、资源包发现及重启要求见 [Mixin 按需加载](MIXIN_LOADING.md)。
 - 界面 OFF：Mixin 插件在目标类转换前排除 Sandbox 系列和界面捕获注入；不安装界面平台、不注册界面事件、不执行第三方菜单/屏幕代码。Fabric 已去掉永久生效的界面 Access Widener，改为同组条件访问器。
 - 沙盒打开前要求网络防火墙与屏幕拦截已实际生效，缺失则给不可用占位，不先调用目标代码再降级。渲染缓存维护独立于界面，跟随 render_cache；实体安全 Tick 和缓存记录缩小到接入 Lib 的场景/独立渲染上下文。
-- `core` 包含思索半透明场景区块的绘制顺序修复：`WorldSectionElementImplMixin` 将 `RenderType.translucent()` 输出送入 `SuperRenderTypeBuffer.getLateBuffer()`，其他渲染层和普通缓冲保持原调用。该修复从 Create: Biotech 迁入，启用后覆盖所有思索场景，宿主无需再复制对应 Mixin；NeoForge 与 Fabric 共用实现，Minecraft 调用点保持映射。
+- `core_options.translucent_sections` 控制思索半透明区段的绘制顺序。`TranslucentSectionMixin` 将 `RenderType.translucent()` 输出送入 `SuperRenderTypeBuffer.getLateBuffer()`。它随核心模块生效，覆盖所有思索场景。
 
 ## 验证记录与范围
 

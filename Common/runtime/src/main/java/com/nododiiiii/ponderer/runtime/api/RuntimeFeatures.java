@@ -1,8 +1,7 @@
 package com.nododiiiii.ponderer.runtime.api;
 
+import com.nododiiiii.ponderer.runtime.config.StartupPolicyFile;
 import com.nododiiiii.ponderer.runtime.launch.RuntimeFeatureDiscovery;
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.EnumMap;
@@ -13,9 +12,15 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Frozen before transformation; runtime requests never install late Mixins. */
 public final class RuntimeFeatures {
-    public enum Policy { AUTO, ON, OFF }
+    public enum Policy {
+        AUTO, ON, OFF;
+
+        public static Policy parse(String value) {
+            return valueOf(value.trim().toUpperCase(java.util.Locale.ROOT));
+        }
+    }
     private record State(Set<RuntimeFeature> requested, Set<RuntimeFeature> enabled,
-                         EnumMap<RuntimeFeature, Policy> policies) {}
+                         EnumMap<RuntimeFeature, Policy> policies, Set<RuntimeOption> options) {}
     private static volatile State startup;
     private static final Set<Object> PLAYER_REQUESTS = ConcurrentHashMap.newKeySet();
     private RuntimeFeatures() {}
@@ -23,11 +28,7 @@ public final class RuntimeFeatures {
     /** Loader plugins supply actual mod roots, including nested jars and development roots. */
     public static synchronized void initialize(Collection<Path> roots, Path gameDirectory) {
         if (startup != null) return;
-        Properties config = new Properties();
-        Path path = Path.of(System.getProperty("pondererlib.config",
-            gameDirectory.resolve("config/pondererlib.properties").toString()));
-        if (Files.exists(path)) try (var input = Files.newInputStream(path)) { config.load(input); }
-        catch (IOException error) { throw new IllegalStateException("Cannot read " + path, error); }
+        Properties config = StartupPolicyFile.read(StartupPolicyFile.path(gameDirectory));
         EnumSet<RuntimeFeature> requested = RuntimeFeatureDiscovery.discover(roots, gameDirectory);
         var providers = RuntimeFeatureDiscovery.providers(roots);
         String extra = System.getProperty("pondererlib.features", config.getProperty("features", ""));
@@ -44,7 +45,7 @@ public final class RuntimeFeatures {
         for (RuntimeFeature feature : RuntimeFeature.values()) {
             String value = System.getProperty("pondererlib." + feature.key(), config.getProperty(feature.key(), "AUTO"));
             Policy policy;
-            try { policy = Policy.valueOf(value.trim().toUpperCase(java.util.Locale.ROOT)); }
+            try { policy = Policy.parse(value); }
             catch (IllegalArgumentException error) { throw new IllegalArgumentException("Invalid pondererlib " + feature.key() + " policy: " + value, error); }
             policies.put(feature, policy);
             if (policy == Policy.ON) requested.add(feature);
@@ -60,7 +61,7 @@ public final class RuntimeFeatures {
         } while (changed);
         do { changed = enabled.removeIf(feature -> !enabled.containsAll(feature.dependencies())); }
         while (changed);
-        startup = new State(Set.copyOf(requested), Set.copyOf(enabled), policies);
+        startup = new State(Set.copyOf(requested), Set.copyOf(enabled), policies, RuntimeOption.resolve(config, enabled));
         System.getLogger("PondererLib/Mixins").log(System.Logger.Level.INFO,
             "Startup features requested={0}, enabled={1}", requested, enabled);
     }
@@ -70,6 +71,7 @@ public final class RuntimeFeatures {
         return value;
     }
     public static boolean enabled(RuntimeFeature feature) { return state().enabled.contains(feature); }
+    static boolean enabled(RuntimeOption option) { return state().options.contains(option); }
     public static Set<RuntimeFeature> enabledFeatures() { return state().enabled; }
     public static Policy policy(RuntimeFeature feature) { return state().policies.get(feature); }
     public static void require(RuntimeFeature feature, String location) {

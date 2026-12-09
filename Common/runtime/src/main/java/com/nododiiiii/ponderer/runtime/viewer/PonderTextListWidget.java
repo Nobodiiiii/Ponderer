@@ -1,6 +1,7 @@
 package com.nododiiiii.ponderer.runtime.viewer;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.nododiiiii.ponderer.runtime.api.RuntimeOption;
 import com.nododiiiii.ponderer.runtime.mixin.PonderUIAccessor;
 import com.nododiiiii.ponderer.runtime.core.TextIndexStore;
 import net.createmod.catnip.gui.UIRenderHelper;
@@ -132,7 +133,7 @@ public class PonderTextListWidget extends AbstractWidget {
 
         graphics.pose().pushPose();
         // Both the ordinary and raised widget passes must place the entire panel below scene text.
-        graphics.pose().last().pose().m32(PonderRuntimeZLayers.TEXT_PROGRESS_LAYER);
+        if (RuntimeOption.PLAYER_DEPTH_FIX.enabled()) graphics.pose().last().pose().m32(PonderRuntimeZLayers.TEXT_PROGRESS_LAYER);
         renderSpeechBox(graphics, x, y, w, h);
         // BoxElement draws immediately and writes depth; keep the list above its background.
         graphics.pose().translate(0, 0, 20);

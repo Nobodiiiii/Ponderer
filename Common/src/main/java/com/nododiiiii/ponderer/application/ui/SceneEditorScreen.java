@@ -63,7 +63,7 @@ public class SceneEditorScreen extends AbstractDeclarativeListScreen {
     private int sceneIndex;
     private final Map<DslScene.DslStep, DslScene.DslStep> copiedSteps = new IdentityHashMap<>();
     private final Map<net.createmod.catnip.config.ui.ConfigScreenList.Entry, Integer> rowSteps = new IdentityHashMap<>();
-    private final SceneEditorPreview preview = new SceneEditorPreview();
+    private final SceneEditorPreview preview = new SceneEditorPreview(this::scrollListToPreview);
     private boolean syncingListFromPreview;
     private boolean sourceWritable;
     private boolean supportEditNoticeShown;
@@ -195,8 +195,7 @@ public class SceneEditorScreen extends AbstractDeclarativeListScreen {
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (preview.mouseClicked(mouseX, mouseY, button)) {
             setFocused(null);
-            setDragging(button == 0);
-            if (preview.isScrubbing()) scrollListToPreview();
+            setDragging(button == 0 && preview.isDragging(button));
             return true;
         }
         return super.mouseClicked(mouseX, mouseY, button);
@@ -204,11 +203,8 @@ public class SceneEditorScreen extends AbstractDeclarativeListScreen {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
-        if (preview.mouseDragged(mouseX, mouseY, button, deltaX, deltaY)) {
-            if (preview.isScrubbing()) scrollListToPreview();
-            return true;
-        }
-        return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
+        return preview.mouseDragged(mouseX, mouseY, button, deltaX, deltaY)
+            || super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
     }
 
     @Override

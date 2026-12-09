@@ -8,6 +8,7 @@ dependencies {
     api project(":SceneModel")
     compileOnly "org.spongepowered:mixin:0.8.7"
     compileOnly "org.ow2.asm:asm-tree:9.7.1"
+    compileOnly "fuzs.forgeconfigapiport:forgeconfigapiport-common-neoforgeapi:${forgeconfigapiport_version}"
     compileOnly "net.createmod.ponder:Ponder-Common-${minecraft_version}:${ponder_version}"
     compileOnly "dev.engine-room.flywheel:flywheel-common-mojmap-api-${minecraft_version}:${flywheel_version}"
 }

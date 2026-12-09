@@ -24,6 +24,7 @@
   "ponderer.ui.playback.normal": "正常速度",
   "ponderer.ui.playback.double": "倍速播放",
   "ponderer.ui.playback.drag_hint": "点击跳转 长按拖动",
+  "ponderer.ui.playback.drag_only_hint": "拖动进度条跳转",
   "ponderer.ui.text": "文本",
   "ponderer.ui.show_interface": "显示界面",
   "ponderer.ui.show_interface.unavailable": "无法显示该界面",

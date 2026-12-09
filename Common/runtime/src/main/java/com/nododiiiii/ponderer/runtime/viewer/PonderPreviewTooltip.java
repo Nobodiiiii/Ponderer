@@ -1,5 +1,6 @@
 package com.nododiiiii.ponderer.runtime.viewer;
 
+import com.nododiiiii.ponderer.runtime.api.RuntimeOption;
 import net.createmod.catnip.platform.CatnipServices;
 import net.createmod.ponder.api.element.WorldSectionElement;
 import net.createmod.ponder.foundation.PonderScene;
@@ -34,7 +35,7 @@ public final class PonderPreviewTooltip extends AbstractWidget {
 
     @Nullable
     public static PonderPreviewTooltip create(Screen screen) {
-        if (!PonderUiFeaturesAccess.enhanced(screen)) return null;
+        if (!PonderUiFeaturesAccess.enhanced(screen) || !RuntimeOption.PREVIEW_ITEM_TOOLTIP.enabled()) return null;
         if (!(screen instanceof PonderUI ui)) return null;
         PonderFreePreview preview = PonderFreePreview.find(screen);
         return preview == null ? null : new PonderPreviewTooltip(ui, preview);
@@ -85,7 +86,7 @@ public final class PonderPreviewTooltip extends AbstractWidget {
         graphics.pose().pushPose();
         try {
             // Keep the background and text together above scene text and the raised widget pass.
-            graphics.pose().translate(0, 0, PonderRuntimeZLayers.PONDER_BUTTON_LAYER + 500);
+            graphics.pose().translate(0, 0, RuntimeOption.PLAYER_DEPTH_FIX.enabled() ? PonderRuntimeZLayers.PONDER_BUTTON_LAYER + 500 : 500);
             graphics.renderTooltip(mc.font, item, mouseX, mouseY);
             graphics.flush();
         } finally {

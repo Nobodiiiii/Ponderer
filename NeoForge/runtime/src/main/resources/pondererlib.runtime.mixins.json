@@ -19,6 +19,7 @@
     "SandboxClientLevelMixin",
     "SandboxChunkCacheMixin",
     "WorldSectionElementImplMixin",
+    "TranslucentSectionMixin",
     "WorldSectionRenderCacheMixin",
     "TextureAtlasAccessor",
     "PlaybackUiExtensionMixin",
