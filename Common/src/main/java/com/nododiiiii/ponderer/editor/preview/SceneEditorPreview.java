@@ -88,7 +88,7 @@ public final class SceneEditorPreview implements AutoCloseable {
     private double panX, panY;
     private int dragButton = -1;
     private boolean scrubbing;
-    private final Runnable onTimelineSeek;
+    private final Runnable onTimelinePositionChanged;
     private long playbackTickStart = -1;
     private float frozenPartialTick = 1;
     private boolean textVisible = true;
@@ -110,8 +110,8 @@ public final class SceneEditorPreview implements AutoCloseable {
         this(() -> {});
     }
 
-    public SceneEditorPreview(Runnable onTimelineSeek) {
-        this.onTimelineSeek = onTimelineSeek;
+    public SceneEditorPreview(Runnable onTimelinePositionChanged) {
+        this.onTimelinePositionChanged = onTimelinePositionChanged;
         com.nododiiiii.ponderer.editor.api.EditorResources.track(this);
         pointPickOutline.getParams().lineWidth(1 / 48f).colored(0xFFFFFF).disableLineNormals();
         pointPickBorderOutline.getParams().lineWidth(1 / 24f).colored(0x000000).disableLineNormals();
@@ -162,10 +162,12 @@ public final class SceneEditorPreview implements AutoCloseable {
         scrubbing = false;
         dragButton = -1;
         PonderScene scene = ponder.getActiveScene();
-        int target = pendingListTick >= 0 ? pendingListTick : (scene.isFinished() ? 0 : scene.getCurrentTime());
+        boolean replay = pendingListTick < 0 && scene.isFinished();
+        int target = pendingListTick >= 0 ? pendingListTick : (replay ? 0 : scene.getCurrentTime());
         ponder.seekToTime(target);
         pendingListTick = -1;
         playing = true;
+        if (replay) onTimelinePositionChanged.run();
     }
 
     public ViewState viewState() {
@@ -257,6 +259,7 @@ public final class SceneEditorPreview implements AutoCloseable {
     public void tick() {
         if (playing && ponder != null) {
             PonderScene scene = ponder.getActiveScene();
+            int previousStep = ponder.playback.isPreviewingStep() ? -1 : stepAtCursor();
             InterfaceHost.advancePreview(scene,
                 () -> PlaybackExecutionContext.runWithFrameTime(scene.getCurrentTime(), 0, scene::tick));
             playbackTickStart = Util.getMillis();
@@ -264,6 +267,7 @@ public final class SceneEditorPreview implements AutoCloseable {
             if (ponder.playback.isStepComplete() || scene.isFinished()) {
                 playing = false;
             }
+            if (previousStep >= 0 && stepAtCursor() != previousStep) onTimelinePositionChanged.run();
         }
         if (ponder != null && com.nododiiiii.ponderer.runtime.api.RuntimeFeatures.interfacesEnabled()) {
             InterfaceHost.tickPreview(ponder.getActiveScene());
@@ -582,7 +586,7 @@ public final class SceneEditorPreview implements AutoCloseable {
         pendingListTick = -1;
         playbackTickStart = -1;
         frozenPartialTick = 1;
-        onTimelineSeek.run();
+        onTimelinePositionChanged.run();
     }
 
     public boolean isDragging(int button) {

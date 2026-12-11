@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.12.3
+
+### 中文
+
+- 升级时请一并安装对应加载器的 **Ponderer Lib `0.1.4` 或更高版本**。
+- 修复重新编辑 Java 导出场景时左侧预览与右侧步骤错位的问题。拖动时间轴或播放预览时，右侧列表会跟随当前步骤。
+
+### English
+
+- Update **Ponderer Lib to `0.1.4` or newer** for your loader.
+- Fixed the preview and step list getting out of sync when editing exported Java scenes. The list follows the current step when scrubbing or playing the preview.
+
+---
+
+## Ponderer Lib 0.1.4
+
+### 中文
+
+- 修复为 Java 场景自动补入开场步骤时，编辑器预览的步骤索引发生偏移的问题。
+
+### English
+
+- Fixed an offset in editor preview step indices when opening steps are added automatically to Java scenes.
+
+---
+
 ## 1.12.2
 
 ### 中文

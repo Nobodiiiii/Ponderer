@@ -208,6 +208,7 @@ public final class SceneCompiler {
     /** Capture actual instruction completion, including non-blocking effects and native fade times. */
     private static final class TimelineSceneBuilder extends PonderSceneBuilder {
         private final TimelinePlayback playback = new TimelinePlayback();
+        private final List<Integer> stepTicks = new ArrayList<>();
         private int stepIndex = -1;
         private int scheduledTicks;
         private int effectEndTick;
@@ -219,6 +220,16 @@ public final class SceneCompiler {
         void beginStep() {
             stepIndex++;
             playback.steps.add(new ArrayList<>());
+            int index = stepIndex;
+            stepTicks.add(0);
+            // Scheduling has already counted the blocking instructions before this step.
+            addInstruction(new PonderInstruction() {
+                @Override public void onScheduled(PonderScene scene) {
+                    stepTicks.set(index, scene.getTotalTime() + 1);
+                }
+                @Override public boolean isComplete() { return true; }
+                @Override public void tick(PonderScene scene) {}
+            });
         }
 
         void finishTimeline() {
@@ -273,10 +284,16 @@ public final class SceneCompiler {
     @Nullable
     public CompilationResult compile(DslScene dsl, int segmentIndex) {
         validate(dsl);
-        List<DslScene.SceneSegment> segments = normalizeScenes(dsl);
+        List<DslScene.SceneSegment> segments = sceneSegments(dsl);
         if (Minecraft.getInstance().level == null || segmentIndex < 0 || segmentIndex >= segments.size()) {
             return null;
         }
+        var segment = segments.get(segmentIndex);
+        int listedSteps = segment.steps == null ? 0 : segment.steps.size();
+        normalize(dsl);
+        // Normalization may prepend scene setup to Java documents. It still plays in
+        // the preview, but only steps in the editor list get positions and playback bounds.
+        int firstListedStep = segment.steps == null ? 0 : segment.steps.size() - listedSteps;
         return PlaybackExecutionContext.supply(() -> {
             ResourceLocation schematic = resolveSceneSchematics(dsl, segments).get(segmentIndex);
             PonderLevel level = new PonderLevel(BlockPos.ZERO, Minecraft.getInstance().level);
@@ -287,22 +304,21 @@ public final class SceneCompiler {
             if (component == null) component = ResourceLocation.withDefaultNamespace("stick");
             PonderScene compiled = new PonderScene(level, new PonderLocalization(), getModId(), component,
                 List.of(), List.of());
-            List<Integer> stepTicks = new ArrayList<>();
             TimelineSceneBuilder builder = new TimelineSceneBuilder(compiled);
-            createStoryBoard(dsl, segments.get(segmentIndex), segmentIndex, segments.size(), stepTicks)
+            createStoryBoard(dsl, segment, segmentIndex, segments.size(), firstListedStep)
                 .program(builder, compiled.getSceneBuildingUtil());
             builder.finishTimeline();
             compiled.begin();
-            return new CompilationResult(compiled, stepTicks, builder.playback);
+            return new CompilationResult(compiled, builder.stepTicks, builder.playback);
         });
     }
 
     PonderStoryBoard createStoryBoard(DslScene scene, DslScene.SceneSegment sc, int index, int total) {
-        return createStoryBoard(scene, sc, index, total, null);
+        return createStoryBoard(scene, sc, index, total, 0);
     }
 
-    PonderStoryBoard createStoryBoard(DslScene scene, DslScene.SceneSegment sc, int index, int total,
-                                             @Nullable List<Integer> stepTicks) {
+    private PonderStoryBoard createStoryBoard(DslScene scene, DslScene.SceneSegment sc, int index, int total,
+                                            int firstListedStep) {
         validate(scene);
         String segmentId = sc.id == null ? Integer.toString(index) : sc.id;
         BoundingBox scanBox = preScanSegmentBounds(sc);
@@ -347,20 +363,11 @@ public final class SceneCompiler {
                     builder.idle(20);
                 }
 
-                for (DslScene.DslStep step : sc.steps) {
-                    if (builder instanceof TimelineSceneBuilder editorBuilder) editorBuilder.beginStep();
-                    if (stepTicks != null) {
-                        int stepIndex = stepTicks.size();
-                        stepTicks.add(0);
-                        // onScheduled runs in schedule order, after preceding blocking durations are counted.
-                        builder.addInstruction(new PonderInstruction() {
-                            @Override public void onScheduled(PonderScene ps) {
-                                stepTicks.set(stepIndex, ps.getTotalTime() + 1);
-                            }
-                            @Override public boolean isComplete() { return true; }
-                            @Override public void tick(PonderScene ps) {}
-                        });
+                for (int i = 0; i < sc.steps.size(); i++) {
+                    if (i >= firstListedStep && builder instanceof TimelineSceneBuilder editorBuilder) {
+                        editorBuilder.beginStep();
                     }
+                    DslScene.DslStep step = sc.steps.get(i);
                     if (step == null || step.type == null) {
                         continue;
                     }
@@ -433,18 +440,21 @@ public final class SceneCompiler {
     }
 
     List<DslScene.SceneSegment> normalizeScenes(DslScene scene) {
+        normalize(scene);
+        return sceneSegments(scene);
+    }
+
+    private void normalize(DslScene scene) {
+        com.nododiiiii.ponderer.scene.SceneNormalizer.normalize(scene, defaultEditable.getAsBoolean());
+    }
+
+    private static List<DslScene.SceneSegment> sceneSegments(DslScene scene) {
         if (scene.scenes != null && !scene.scenes.isEmpty()) {
-            // Ensure each segment starts with show_structure
-            for (DslScene.SceneSegment seg : scene.scenes) {
-                com.nododiiiii.ponderer.scene.SceneNormalizer.normalize(scene, defaultEditable.getAsBoolean());
-            }
             return scene.scenes;
         }
-        List<DslScene.SceneSegment> sceneList = new ArrayList<>();
         DslScene.SceneSegment fallback = new DslScene.SceneSegment();
         fallback.steps = List.of();
-        sceneList.add(fallback);
-        return sceneList;
+        return List.of(fallback);
     }
 
     String sceneSuffix(DslScene.SceneSegment sc, int index) {

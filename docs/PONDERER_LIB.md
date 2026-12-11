@@ -28,9 +28,9 @@ Minecraft 1.21.1，Java 21，当前支持 NeoForge 与 Fabric。Lib 扩展上游
 
 在 `1.21.1` 分支更新 `gradle.properties` 后，在同一份 `CHANGELOG.md` 中分别添加本体的 `## <mod_version>` 和 Lib 的 `## Ponderer Lib <lib_version>`，每个版本标题下写对应的发布说明。工作流会按版本分别读取，缺少、重复或留空的章节会使发布准备失败。
 
-将提交推送到 GitHub 后，打开 Actions，选 **全部发布**、**发布 Modrinth** 或 **发布 CurseForge**，点击 **Run workflow**，选择 `1.21.1` 分支并运行。勾选 **仅构建并检查产物** 可以预演。Actions 会构建并检查 Fabric 和 NeoForge 的本体与 Lib，两站都先处理 Lib。Modrinth 的 Lib 公开列在 Ponderer 项目中，CurseForge 的 Lib 走独立项目。
+将提交推送到 GitHub 后，打开 Actions，选 **全部发布**、**发布 Modrinth** 或 **发布 CurseForge**，点击 **Run workflow**，选择 `1.21.1` 分支并运行。勾选 **仅构建并检查产物** 可以预演。Actions 会构建并检查 Fabric 和 NeoForge 的本体与 Lib，两站均先向独立的 Ponderer Lib 项目发布 Lib。Modrinth 的本体版本会将 [Ponderer Lib](https://modrinth.com/mod/ponderer-lib) 中对应游戏版本和加载器的 Lib 版本声明为必需前置。
 
-发布使用 GitHub 环境 `release-1.21.1` 的 `MODRINTH_TOKEN` 和 `CURSEFORGE_TOKEN`。如果 CurseForge 的 Lib 仍在审核，等它公开后重跑失败任务即可。工作流会复用保存的 CurseForge 文件 ID。若要复用手动上传的文件或找回超过保留期的文件，可在同一环境用 `CURSEFORGE_EXISTING_FILES` 提供从 JAR 文件名到数字 ID 的 JSON 对象。Modrinth 的已发布文件按加载器和文件名识别。
+发布使用 GitHub 环境 `release-1.21.1` 的 `MODRINTH_TOKEN` 和 `CURSEFORGE_TOKEN`。`MODRINTH_TOKEN` 需要能在 Ponderer 和 Ponderer Lib 两个项目创建版本。如果 CurseForge 的 Lib 仍在审核，等它公开后重跑失败任务即可。工作流会复用保存的 CurseForge 文件 ID。若要复用手动上传的文件或找回超过保留期的文件，可在同一环境用 `CURSEFORGE_EXISTING_FILES` 提供从 JAR 文件名到数字 ID 的 JSON 对象。Modrinth 按项目、游戏版本、加载器和文件名查找已发布文件。
 
 独立宿主按加载器声明外置 Lib 依赖，并在模组元数据中将 `pondererlib` 声明为必需依赖。Gradle 编译/开发运行使用以下依赖，不配置 `include` 或 `jarJar` 内嵌 Lib；安装时单独放置 Lib JAR，保留原身份：
 

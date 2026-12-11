@@ -205,20 +205,23 @@ jobs:
                   summary.write(f"- [{filename}]({url})\n")
 
           if site == "Modrinth":
-              project = "voXQB5Hr"
+              lib_project = "eAIbOexg"
+              mod_project = "voXQB5Hr"
               filters = urllib.parse.urlencode({"loaders": json.dumps([loader]), "game_versions": json.dumps([mc])})
-              versions = api_json(f"{modrinth_api}/project/{project}/version?{filters}", auth_header="Authorization")
 
-              def modrinth_release(jar, number, title, notes, dependencies, featured):
+              def modrinth_release(project, slug, jar, number, title, notes, dependencies, featured):
+                  versions = api_json(f"{modrinth_api}/project/{project}/version?{filters}", auth_header="Authorization")
                   existing = next((entry for entry in versions
                                    if any(file["filename"] == jar.name for file in entry["files"])), None)
                   if existing:
                       if existing["status"] != "listed":
                           raise SystemExit(f"Existing Modrinth file is not listed: {jar.name}")
                       version_id = existing["id"]
-                      lib = next((item["version_id"] for item in dependencies if "version_id" in item), None)
-                      if lib and not any(item.get("version_id") == lib and item["dependency_type"] == "required"
-                                         for item in existing["dependencies"]):
+                      required_lib = next((item for item in dependencies if item["dependency_type"] == "required"), None)
+                      if required_lib and not any(
+                          all(item.get(key) == value for key, value in required_lib.items())
+                          for item in existing["dependencies"]
+                      ):
                           raise SystemExit(f"Existing Modrinth file has a different Lib dependency: {jar.name}")
                   else:
                       result = api_json(f"{modrinth_api}/version", jar, {
@@ -230,17 +233,17 @@ jobs:
                       version_id = result.get("id")
                       if not isinstance(version_id, str) or not version_id:
                           raise SystemExit(f"Missing Modrinth version ID for {jar.name}")
-                  report(f"https://modrinth.com/mod/the-ponderer/version/{version_id}", jar.name)
+                  report(f"https://modrinth.com/mod/{slug}/version/{version_id}", jar.name)
                   return version_id
 
-              lib_id = modrinth_release(lib_jar, f"lib-{lib}-{mc}-{loader}", f"Lib {lib} [{label}] {mc}",
+              lib_id = modrinth_release(lib_project, "ponderer-lib", lib_jar, lib, f"Ponderer Lib [{label}] {mc} - {lib}",
                                          release["lib_notes"], [], False)
-              link = f"https://modrinth.com/mod/the-ponderer/version/{lib_id}"
+              link = f"https://modrinth.com/mod/ponderer-lib/version/{lib_id}"
               notes = f"**必需前置 / Required dependency:** [Ponderer Lib ({label})]({link})\n\n"
               notes += "请将对应 Lib JAR 放入 `mods`。 Install the linked Lib JAR in `mods`.\n\n"
-              modrinth_release(mod_jar, mod, f"Ponderer - 思索者 [{label}] {mc} - {mod}",
+              modrinth_release(mod_project, "the-ponderer", mod_jar, mod, f"Ponderer - 思索者 [{label}] {mc} - {mod}",
                                notes + release["mod_notes"], [
-                                   {"version_id": lib_id, "dependency_type": "required"},
+                                   {"project_id": lib_project, "version_id": lib_id, "dependency_type": "required"},
                                    {"project_id": "u6dRKJwZ", "dependency_type": "optional"},
                                ], True)
           else:
